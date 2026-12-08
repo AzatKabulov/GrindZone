@@ -21,10 +21,35 @@ export const EMOJI_GROUPS: { title: string; items: string[] }[] = [
   { title: 'DRIVE', items: ['🎯', '🔥', '⚡', '🚀', '🏆', '👑', '⭐', '✅', '💎', '🧊', '⚔️', '🦁'] },
 ];
 
+type EmojiGroups = typeof EMOJI_GROUPS;
+
+/** Habits get their own groups on top (routines, quitting things, moods…), then everything above. */
+export const HABIT_EMOJI_GROUPS: EmojiGroups = [
+  { title: 'MORNING & EVENING', items: ['☀️', '🌄', '🛏️', '🪥', '🚿', '🛁', '🧴', '🧖', '🌃', '⏳', '📵', '🕗'] },
+  { title: 'MIND & MOOD', items: ['😌', '😊', '🙌', '🕯️', '📿', '🌬️', '🌿', '🍃', '🌸', '📔', '💭', '🪞'] },
+  { title: 'QUIT & AVOID', items: ['🚫', '⛔', '🛑', '🙅', '🍺', '🍷', '🍬', '🍩', '🍔', '🍟', '🎰', '🚬'] },
+  { title: 'MOVEMENT', items: ['👟', '👣', '🦵', '🥾', '🛹', '🏄', '⛷️', '🏓', '🏸', '🤾', '🤼', '🥇'] },
+  { title: 'EAT & DRINK', items: ['🥦', '🥕', '🍌', '🥑', '🍇', '🍊', '🥛', '🍵', '🥜', '🐟', '🥣', '🍽️'] },
+  { title: 'LEARN & GROW', items: ['🌍', '🔤', '📒', '📰', '🎻', '🥁', '🎼', '🔭', '💡', '🌱', '🪜', '🏫'] },
+  { title: 'SAVE & BUILD', items: ['🐷', '🪙', '💳', '🏗️', '🧱', '🧰', '📐', '🔖', '🧭', '🏁'] },
+  ...EMOJI_GROUPS,
+];
+
 /**
  * The emoji slot next to a title. Empty, it shows a "add emoji" button; tap to open the picker sheet.
+ * `groups`: what the sheet offers (defaults to the general set).
  */
-export function EmojiButton({ value, onChange, size = 48 }: { value: string; onChange: (v: string) => void; size?: number }) {
+export function EmojiButton({
+  value,
+  onChange,
+  size = 48,
+  groups = EMOJI_GROUPS,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  size?: number;
+  groups?: EmojiGroups;
+}) {
   const { c, accent } = useTheme();
   const [open, setOpen] = useState(false);
   return (
@@ -62,6 +87,7 @@ export function EmojiButton({ value, onChange, size = 48 }: { value: string; onC
       {open ? (
         <EmojiSheet
           value={value}
+          groups={groups}
           onPick={(e) => {
             haptic.tap();
             onChange(e);
@@ -74,7 +100,7 @@ export function EmojiButton({ value, onChange, size = 48 }: { value: string; onC
   );
 }
 
-function EmojiSheet({ value, onPick, onClose }: { value: string; onPick: (e: string) => void; onClose: () => void }) {
+function EmojiSheet({ value, groups, onPick, onClose }: { value: string; groups: EmojiGroups; onPick: (e: string) => void; onClose: () => void }) {
   const { c, accent } = useTheme();
   const insets = useSafeAreaInsets();
   return (
@@ -113,7 +139,7 @@ function EmojiSheet({ value, onPick, onClose }: { value: string; onPick: (e: str
             </Pressable>
           </View>
           <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12, gap: 16 }}>
-            {EMOJI_GROUPS.map((g) => (
+            {groups.map((g) => (
               <View key={g.title} style={{ gap: 8 }}>
                 <Txt variant="label">{g.title}</Txt>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
