@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { addDays, monthShort, parseKey, startOfWeek, todayKey } from '@/lib/date';
+import { addDays, monthShort, parseKey, startOfWeek } from '@/lib/date';
+import { useToday } from '@/lib/useToday';
 import { haptic } from '@/lib/haptics';
 import { alpha, fonts, useTheme } from '@/theme';
 
@@ -41,7 +42,7 @@ export function Heatmap({
   const [width, setWidth] = useState(0);
   const gap = 3;
   const cell = width ? Math.floor((width - gap * (weeks - 1)) / weeks) : 0;
-  const today = todayKey();
+  const today = useToday();
 
   const columns = useMemo(() => {
     const first = addDays(startOfWeek(today), -(weeks - 1) * 7);

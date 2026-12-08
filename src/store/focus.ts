@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
-import { todayKey } from '@/lib/date';
+import { dateKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { cancelFocusAlerts, scheduleFocusAlerts } from '@/lib/notify';
 import { useFx } from './fx';
@@ -118,7 +118,8 @@ export const useFocus = create<FocusState>()(
         const now = Date.now();
         if (s.phase === 'focus') {
           // Focus finished: count it and roll straight into the break (which may already be over).
-          const day = todayKey();
+          // The day it actually finished (the app may only notice the next morning).
+          const day = dateKey(new Date(s.endsAt));
           const breakEnd = s.endsAt + mins(s.breakMin);
           const history = { ...s.history, [day]: (s.history[day] ?? 0) + 1 };
           if (now < breakEnd) {

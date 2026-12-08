@@ -269,6 +269,7 @@ export function IconBtn({
   color,
   style,
   disabled,
+  label,
 }: {
   icon?: IconName;
   /** Custom glyph instead of an Ionicons `icon` (e.g. from another icon family). */
@@ -279,6 +280,8 @@ export function IconBtn({
   color?: string;
   style?: StyleProp<ViewStyle>;
   disabled?: boolean;
+  /** Spoken name for screen readers; defaults to the icon's name ("trash-outline" → "trash"). */
+  label?: string;
 }) {
   const { c, accent, onAccent } = useTheme();
   return (
@@ -286,6 +289,8 @@ export function IconBtn({
       tapHaptic
       scaleTo={0.9}
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label ?? icon?.replace(/-(outline|sharp)$/, '').replace(/-/g, ' ')}
       disabled={disabled}
       hitSlop={6}
       style={[

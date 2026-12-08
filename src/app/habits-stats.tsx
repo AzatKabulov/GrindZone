@@ -6,7 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SheetHeader } from '@/components/pickers';
 import { Card, Empty, Section, Txt } from '@/components/ui';
-import { addDays, dayNum, monthShort, todayKey, weekday } from '@/lib/date';
+import { addDays, dayNum, monthShort, weekday } from '@/lib/date';
+import { useToday } from '@/lib/useToday';
 import { useData } from '@/store/data';
 import { deltaPts, habitRate, habitStart, habitsStats, type Rate, type WeekStat } from '@/store/habitStats';
 import { alpha, fonts, useTheme } from '@/theme';
@@ -26,7 +27,7 @@ export default function HabitStatsScreen() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const habitsById = useData((s) => s.habits);
-  const today = todayKey();
+  const today = useToday();
   const stats = useMemo(() => habitsStats(habitsById, today, WEEKS), [habitsById, today]);
   const [selected, setSelected] = useState(stats.weekly.length - 1);
   const week = stats.weekly[Math.min(selected, stats.weekly.length - 1)];

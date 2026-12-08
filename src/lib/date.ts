@@ -121,6 +121,9 @@ export function fmtClock(iso: string): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** 1 -> '1 day', 3 -> '3 days'. */
+export const daysWord = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
+
 /** 'TODAY · 04:59', 'YESTERDAY · 21:30', 'WED 26 NOV · 14:05' (plus the year when it isn't this year). */
 export function fmtWhen(iso: string, today = todayKey()): string {
   const key = isoToKey(iso) ?? today;

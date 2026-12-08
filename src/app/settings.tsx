@@ -13,6 +13,7 @@ import { haptic } from '@/lib/haptics';
 import { useAuth } from '@/store/auth';
 import { useData } from '@/store/data';
 import { useFocus } from '@/store/focus';
+import { useFx } from '@/store/fx';
 import { activeDays, activityByDay, bestStreak } from '@/store/selectors';
 import { useSettings } from '@/store/settings';
 import { signOut, syncNow, useSync } from '@/store/sync';
@@ -50,7 +51,9 @@ export default function SettingsScreen() {
   const doSignOut = () => {
     const run = async () => {
       haptic.warning();
-      await signOut();
+      if (!(await signOut())) {
+        useFx.getState().info('NOT SIGNED OUT', 'Some changes are not backed up yet. Connect to the internet and try again.');
+      }
     };
     if (Platform.OS === 'web') return void run();
     Alert.alert(

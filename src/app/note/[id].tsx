@@ -7,13 +7,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconBtn, Txt } from '@/components/ui';
 import { fmtWhen } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
+import { deleteNote } from '@/store/actions';
 import { useData } from '@/store/data';
 import { fonts, useTheme } from '@/theme';
 
 export default function NoteEditor() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const note = useData((s) => s.notes[id]);
-  const { patch, remove } = useData.getState();
+  const { patch } = useData.getState();
   const { c, accent, onAccent } = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -72,8 +73,7 @@ export default function NoteEditor() {
 
   const del = () => {
     const run = () => {
-      remove('notes', id);
-      haptic.warning();
+      deleteNote(id);
       close();
     };
     if (Platform.OS === 'web' || (!title.trim() && !body.trim())) return run();
@@ -97,6 +97,7 @@ export default function NoteEditor() {
         </View>
         <IconBtn
           size={36}
+          label={note.pinned ? 'Unpin note' : 'Pin note'}
           accentFill={note.pinned}
           onPress={() => {
             patch('notes', id, { pinned: !note.pinned });
@@ -141,7 +142,7 @@ export default function NoteEditor() {
       </ScrollView>
       <View style={{ position: 'absolute', right: 20, bottom: insets.bottom + 12 }} pointerEvents="none">
         <Txt variant="label" color={c.textFaint}>
-          {words} WORDS
+          {words} {words === 1 ? 'WORD' : 'WORDS'}
         </Txt>
       </View>
     </View>
