@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EmojiButton } from '@/components/EmojiPicker';
+import { EmojiButton, HABIT_EMOJI_GROUPS } from '@/components/EmojiPicker';
 import { FxHost } from '@/components/FxHost';
 import { MonthGrid, MonthHeader, shiftMonth, useCellSize } from '@/components/MonthCalendar';
 import { SheetHeader } from '@/components/pickers';
@@ -77,7 +77,7 @@ export default function HabitScreen() {
           automaticallyAdjustKeyboardInsets
           keyboardDismissMode="interactive" contentContainerStyle={{ padding: 20, paddingTop: 8, paddingBottom: insets.bottom + 40, gap: 24 }} keyboardShouldPersistTaps="handled">
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <EmojiButton value={emoji} onChange={setEmoji} />
+            <EmojiButton value={emoji} onChange={setEmoji} groups={HABIT_EMOJI_GROUPS} />
             <TextInput
               value={title}
               onChangeText={setTitle}
