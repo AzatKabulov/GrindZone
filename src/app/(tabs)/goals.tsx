@@ -6,7 +6,8 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { HeaderBar } from '@/components/HeaderBar';
 import { Empty, IconBtn, Press, ProgressBar, Screen, ScreenTitle, TAB_BAR_SPACE, Txt } from '@/components/ui';
-import { diffDays, isoToKey, relativeLabel, todayKey } from '@/lib/date';
+import { daysWord, diffDays, isoToKey, relativeLabel } from '@/lib/date';
+import { useToday } from '@/lib/useToday';
 import { useData, type Goal } from '@/store/data';
 import { alive, goalProgress, goalsProgress } from '@/store/selectors';
 import { alpha, useTheme } from '@/theme';
@@ -66,7 +67,7 @@ export default function GoalsScreen() {
 
 function GoalCard({ goal, progress }: { goal: Goal; progress: { done: number; total: number; progress: number } }) {
   const { c, accent } = useTheme();
-  const today = todayKey();
+  const today = useToday();
   const achieved = goal.status === 'achieved';
 
   let line = progress.total ? `${progress.done} of ${progress.total} steps done` : 'No steps yet';
@@ -76,7 +77,7 @@ function GoalCard({ goal, progress }: { goal: Goal; progress: { done: number; to
     line = k ? `Achieved ${relativeLabel(k, today).toLowerCase()}` : 'Achieved';
   } else if (goal.target_date) {
     const d = diffDays(today, goal.target_date);
-    line += d < 0 ? ` · ${-d} days overdue` : d === 0 ? ' · due today' : ` · ${d} days left`;
+    line += d < 0 ? ` · ${daysWord(-d)} overdue` : d === 0 ? ' · due today' : ` · ${daysWord(d)} left`;
     if (d < 0) lineColor = c.danger;
   }
 

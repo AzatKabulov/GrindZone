@@ -7,7 +7,7 @@ import { FxHost } from '@/components/FxHost';
 import { DatePicker, FieldLabel, SheetHeader } from '@/components/pickers';
 import { Subtasks } from '@/components/Subtasks';
 import { Button, Card, Input, ProgressBar, Section, Txt } from '@/components/ui';
-import { addDays, diffDays, nowIso, todayKey } from '@/lib/date';
+import { addDays, daysWord, diffDays, nowIso, todayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { addGoalStep, removeGoalStep, setGoalAchieved, toggleGoalStep } from '@/store/actions';
 import { uuid, useData, type GoalStep } from '@/store/data';
@@ -76,7 +76,7 @@ export default function GoalScreen() {
   const daysLeft = target ? diffDays(today, target) : null;
   const status = achieved
     ? 'Achieved'
-    : `${progress.done} of ${progress.total} steps done${daysLeft === null ? '' : daysLeft < 0 ? ` · ${-daysLeft} days overdue` : ` · ${daysLeft} days left`}`;
+    : `${progress.done} of ${progress.total} steps done${daysLeft === null ? '' : daysLeft < 0 ? ` · ${daysWord(-daysLeft)} overdue` : ` · ${daysWord(daysLeft)} left`}`;
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bgElevated }}>

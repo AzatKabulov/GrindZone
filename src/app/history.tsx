@@ -7,7 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MonthGrid, MonthHeader, monthCells, shiftMonth, useCellSize } from '@/components/MonthCalendar';
 import { SheetHeader } from '@/components/pickers';
 import { Card, Section, Txt } from '@/components/ui';
-import { fmtMin, isoToKey, niceLabel, parseKey, todayKey, weekday } from '@/lib/date';
+import { fmtMin, isoToKey, niceLabel, parseKey, weekday } from '@/lib/date';
+import { useToday } from '@/lib/useToday';
 import { LEVEL_LABELS, LEVEL_RANGES, levelColor, levelOf, onLevel } from '@/lib/productivity';
 import { useData, type Task } from '@/store/data';
 import { alive, dayRatio, taskDays, type DayTasks } from '@/store/selectors';
@@ -21,7 +22,7 @@ export default function HistoryScreen() {
   const { c, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const tasks = useData((s) => s.tasks);
-  const today = todayKey();
+  const today = useToday();
   const [month, setMonth] = useState(() => today.slice(0, 7)); // YYYY-MM
   const [selected, setSelected] = useState(today);
 

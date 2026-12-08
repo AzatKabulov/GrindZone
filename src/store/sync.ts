@@ -136,9 +136,20 @@ export function startSync() {
   bindOwner();
 }
 
-export async function signOut() {
+/**
+ * Sign out. Returns false (and stays signed in) when some changes haven't reached the server yet, so
+ * they are never thrown away. Leaving offline mode keeps the data on the device: it is attached to your
+ * account the next time you sign in.
+ */
+export async function signOut(): Promise<boolean> {
+  if (!currentUserId()) {
+    useSettings.getState().set({ guest: false });
+    return true;
+  }
   await syncNow().catch(() => {});
+  if (Object.keys(useData.getState().dirty).length) return false;
   await supabase.auth.signOut().catch(() => {});
   useData.getState().resetFor(null);
   useSettings.getState().set({ guest: false });
+  return true;
 }

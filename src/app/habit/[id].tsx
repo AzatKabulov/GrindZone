@@ -9,9 +9,10 @@ import { FxHost } from '@/components/FxHost';
 import { MonthGrid, MonthHeader, shiftMonth, useCellSize } from '@/components/MonthCalendar';
 import { SheetHeader } from '@/components/pickers';
 import { Button, Card, Txt } from '@/components/ui';
-import { addDays, parseKey, todayKey } from '@/lib/date';
+import { addDays, parseKey } from '@/lib/date';
+import { useToday } from '@/lib/useToday';
 import { haptic } from '@/lib/haptics';
-import { toggleHabit } from '@/store/actions';
+import { deleteHabit, toggleHabit } from '@/store/actions';
 import { useData } from '@/store/data';
 import { habitRate, habitStart } from '@/store/habitStats';
 import { habitBest, habitStreak } from '@/store/selectors';
@@ -22,11 +23,12 @@ export default function HabitScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const isNew = params.id === 'new';
   const habit = useData((s) => (isNew ? undefined : s.habits[params.id]));
-  const { create, patch, remove } = useData.getState();
+  const { create, patch } = useData.getState();
   const { c, accent, onAccent } = useTheme();
   const insets = useSafeAreaInsets();
 
-  const [month, setMonth] = useState(() => todayKey().slice(0, 7));
+  const today = useToday();
+  const [month, setMonth] = useState(() => today.slice(0, 7));
   const size = useCellSize(76);
   const [title, setTitle] = useState(habit?.title ?? '');
   const [emoji, setEmoji] = useState(habit?.emoji ?? '');
@@ -44,8 +46,7 @@ export default function HabitScreen() {
   const del = () => {
     if (!habit) return;
     const run = () => {
-      remove('habits', habit.id);
-      haptic.warning();
+      deleteHabit(habit.id);
       close();
     };
     if (Platform.OS === 'web') return run();
@@ -63,7 +64,6 @@ export default function HabitScreen() {
     );
   }
 
-  const today = todayKey();
   const checks = new Set(habit?.checks ?? []);
   const start = habit ? habitStart(habit) : today;
   const monthEnd = addDays(`${shiftMonth(month, 1)}-01`, -1);

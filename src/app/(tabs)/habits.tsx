@@ -6,7 +6,8 @@ import { GestureDetector } from 'react-native-gesture-handler';
 import { HeaderBar } from '@/components/HeaderBar';
 import { ReorderableList } from '@/components/ReorderableList';
 import { Empty, IconBtn, Press, Screen, ScreenTitle, TAB_BAR_SPACE, Txt } from '@/components/ui';
-import { addDays, startOfWeek, todayKey, weekdayShort } from '@/lib/date';
+import { addDays, startOfWeek, weekdayShort } from '@/lib/date';
+import { useToday } from '@/lib/useToday';
 import { moveHabit, toggleHabit } from '@/store/actions';
 import { useData, type Habit } from '@/store/data';
 import { justHeld, useDrag } from '@/store/drag';
@@ -18,7 +19,7 @@ import { alpha, useTheme } from '@/theme';
 export default function HabitsScreen() {
   const habits = useData((s) => s.habits);
   const dragging = useDrag((s) => s.dragging);
-  const today = todayKey();
+  const today = useToday();
   const list = [...alive(habits)].sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at));
   const doneToday = list.filter((h) => (h.checks ?? []).includes(today)).length;
   const week = weekRate(list, today);

@@ -20,11 +20,13 @@ export interface ParsedBlock {
   end: number;
   title: string;
   category: BlockCategory;
+  /** No end time was written: it defaults to an hour (parsePlan shortens it if the next line starts sooner). */
+  endGuessed?: boolean;
 }
 
 // h, optional :mm, optional am/pm (written out, so "Prepare" isn't read as "p.m.")
 const T = String.raw`(\d{1,2})(?:[:.](\d{2}))?(?:\s*([ap])\.?m\.?(?![a-z]))?`;
-const LINE = new RegExp(String.raw`^\s*(?:[-•*·]\s*)?` + T + String.raw`\s*(?:-+|–|—|to|until|:)?\s*` + `(?:${T})?` + String.raw`\s*[-–—:,.)]*\s*(.*)$`, 'i');
+const LINE = new RegExp(String.raw`^\s*(?:[-•*·]\s*)?` + T + String.raw`(?:\s*(?:-+|–|—|to|until|:)\s*` + `${T})?` + String.raw`\s*[-–—:,.)]*\s*(.*)$`, 'i');
 
 interface Tok {
   h: number;
@@ -83,14 +85,20 @@ export function parsePlanLine(line: string, notBefore: number | null): ParsedBlo
   const a = tok(m[1], m[2], m[3]);
   const b = tok(m[4], m[5], m[6]);
   if (!a) return null;
+  // A lone bare number ("5 things to do", "3 sets of squats") is a list item, not a time.
+  if (!b && !m[2] && !m[3]) return null;
   const start = notBefore === null ? firstTime(a) : pick(a, notBefore);
   if (start === null || start >= PLAN_DAY_END) return null;
   let end = b ? pick(b, start + 5) : null;
+  let endGuessed = end === null;
   if (end === null) end = start + 60;
   end = Math.min(end, PLAN_DAY_END);
-  if (end - start > 16 * 60) end = start + 60; // almost certainly a misread
+  if (end - start > 16 * 60) {
+    end = start + 60; // almost certainly a misread
+    endGuessed = true;
+  }
   const title = (m[7] ?? '').replace(/^[\s\-–—:,.]+/, '').trim();
-  return { start, end, title, category: guessCategory(title) };
+  return { start, end, title, category: guessCategory(title), endGuessed };
 }
 
 /** Parse a whole pasted plan. Lines without a leading time are skipped (returned in `skipped`). */
@@ -108,6 +116,12 @@ export function parsePlan(text: string): { blocks: ParsedBlock[]; skipped: strin
     }
     blocks.push(p);
     prev = p.start;
+  }
+  // "15:30 Break" followed by "16:00 Meeting": the break stops when the meeting starts, no overlap.
+  for (let i = 0; i < blocks.length - 1; i++) {
+    const b = blocks[i];
+    const next = blocks[i + 1].start;
+    if (b.endGuessed && next > b.start && next < b.end) b.end = next;
   }
   return { blocks, skipped };
 }

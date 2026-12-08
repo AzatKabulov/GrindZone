@@ -91,6 +91,32 @@ export function toggleHabit(habitId: string, day = todayKey()) {
   if (day === todayKey()) useFx.getState().cheer(`${h.title.toUpperCase() || 'HABIT'} · DONE`);
 }
 
+/** Delete a habit (its history goes with it), with a toast you can tap to undo. */
+export function deleteHabit(id: string) {
+  const { habits, remove, restore } = useData.getState();
+  const h = habits[id];
+  if (!h) return;
+  remove('habits', id);
+  haptic.warning();
+  useFx.getState().info('HABIT DELETED · TAP TO UNDO', h.title || 'Untitled habit', () => {
+    restore('habits', id);
+    haptic.light();
+  });
+}
+
+/** Delete a note, with a toast you can tap to undo. */
+export function deleteNote(id: string) {
+  const { notes, remove, restore } = useData.getState();
+  const n = notes[id];
+  if (!n) return;
+  remove('notes', id);
+  haptic.warning();
+  useFx.getState().info('NOTE DELETED · TAP TO UNDO', n.title.trim() || n.body.trim().split('\n')[0] || 'Note', () => {
+    restore('notes', id);
+    haptic.light();
+  });
+}
+
 /* ───────────────────────────── Plan ───────────────────────────── */
 
 /** Copy every block of `from` into `to` (skips blocks that already exist at the same time). */

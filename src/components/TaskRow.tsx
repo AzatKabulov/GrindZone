@@ -4,7 +4,8 @@ import { Text, View, type ViewInstance } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 
 import { PRIORITIES } from '@/lib/categories';
-import { niceLabel, todayKey } from '@/lib/date';
+import { niceLabel } from '@/lib/date';
+import { useToday } from '@/lib/useToday';
 import { haptic } from '@/lib/haptics';
 import { toggleTask } from '@/store/actions';
 import type { Task } from '@/store/data';
@@ -31,7 +32,7 @@ export const TaskRow = memo(function TaskRow({
 }) {
   const { c, accent } = useTheme();
   const ref = useRef<ViewInstance>(null);
-  const today = todayKey();
+  const today = useToday();
   const overdue = !task.done && !!task.due_date && task.due_date < today;
   const high = task.priority === 1 && !task.done;
   const steps = subtaskProgress(task);
