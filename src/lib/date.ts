@@ -121,6 +121,14 @@ export function fmtClock(iso: string): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** 'TODAY · 04:59', 'YESTERDAY · 21:30', 'WED 26 NOV · 14:05' (plus the year when it isn't this year). */
+export function fmtWhen(iso: string, today = todayKey()): string {
+  const key = isoToKey(iso) ?? today;
+  const far = Math.abs(diffDays(today, key)) > 1;
+  const year = far && key.slice(0, 4) !== today.slice(0, 4) ? ` ${key.slice(0, 4)}` : '';
+  return `${relativeLabel(key, today)}${year} · ${fmtClock(iso)}`;
+}
+
 export function nowIso(): string {
   return new Date().toISOString();
 }

@@ -262,6 +262,7 @@ export function Chip({
 
 export function IconBtn({
   icon,
+  children,
   onPress,
   accentFill,
   size = 40,
@@ -269,7 +270,9 @@ export function IconBtn({
   style,
   disabled,
 }: {
-  icon: IconName;
+  icon?: IconName;
+  /** Custom glyph instead of an Ionicons `icon` (e.g. from another icon family). */
+  children?: ReactNode;
   onPress?: () => void;
   accentFill?: boolean;
   size?: number;
@@ -300,11 +303,7 @@ export function IconBtn({
         style,
       ]}
     >
-      <Ionicons
-        name={icon}
-        size={size * 0.5}
-        color={color ?? (accentFill ? onAccent : c.text)}
-      />
+      {children ?? (icon ? <Ionicons name={icon} size={size * 0.5} color={color ?? (accentFill ? onAccent : c.text)} /> : null)}
     </Press>
   );
 }
