@@ -231,7 +231,7 @@ src/
 │   ├── settings.tsx      # Profile, stats, theme, account
 │   ├── sign-in.tsx       # Auth
 │   └── _layout.tsx       # Fonts, auth guard, global hosts (rewards, preview, focus engine)
-├── components/           # UI kit, TaskRow, ReorderableTasks, Heatmap, ProgressRing, TaskPeek, pickers…
+├── components/           # UI kit, TaskRow, ReorderableList (hold-to-drag), ReorderableTasks, Heatmap, ProgressRing, TaskPeek, pickers…
 ├── store/
 │   ├── data.ts           # Persisted local database (tables, dirty set, cursors, migrations)
 │   ├── sync.ts           # Push/pull sync engine

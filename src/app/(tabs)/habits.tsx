@@ -1,20 +1,23 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import { GestureDetector } from 'react-native-gesture-handler';
 
 import { HeaderBar } from '@/components/HeaderBar';
+import { ReorderableList } from '@/components/ReorderableList';
 import { Empty, IconBtn, Press, Screen, ScreenTitle, TAB_BAR_SPACE, Txt } from '@/components/ui';
 import { addDays, startOfWeek, todayKey, weekdayShort } from '@/lib/date';
-import { toggleHabit } from '@/store/actions';
+import { moveHabit, toggleHabit } from '@/store/actions';
 import { useData, type Habit } from '@/store/data';
+import { justHeld, useDrag } from '@/store/drag';
 import { habitRate } from '@/store/habitStats';
 import { alive, habitStreak } from '@/store/selectors';
 import { alpha, useTheme } from '@/theme';
 
-/** Daily habits: one tap to check today, this week (Mon → Sun) at a glance. */
+/** Daily habits: one tap to check today, this week (Mon → Sun) at a glance. Press and hold a card to move it. */
 export default function HabitsScreen() {
   const habits = useData((s) => s.habits);
+  const dragging = useDrag((s) => s.dragging);
   const today = todayKey();
   const list = [...alive(habits)].sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at));
   const doneToday = list.filter((h) => (h.checks ?? []).includes(today)).length;
@@ -30,7 +33,11 @@ export default function HabitsScreen() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: TAB_BAR_SPACE }} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={{ padding: 20, paddingBottom: TAB_BAR_SPACE }}
+        showsVerticalScrollIndicator={false}
+        scrollEnabled={!dragging}
+      >
         <ScreenTitle
           kicker={list.length ? `${doneToday}/${list.length} DONE TODAY` : undefined}
           title="HABITS"
@@ -53,13 +60,18 @@ export default function HabitsScreen() {
             onAction={add}
           />
         ) : (
-          <View style={{ gap: 12 }}>
-            {list.map((h, i) => (
-              <Animated.View key={h.id} entering={FadeInDown.delay(i * 40).duration(350)}>
-                <HabitCard habit={h} today={today} />
-              </Animated.View>
-            ))}
-          </View>
+          <ReorderableList
+            items={list}
+            gap={12}
+            onMove={(from, to) => moveHabit(list, from, to)}
+            renderRow={(h, hold) => (
+              <GestureDetector gesture={hold}>
+                <View>
+                  <HabitCard habit={h} today={today} />
+                </View>
+              </GestureDetector>
+            )}
+          />
         )}
       </ScrollView>
     </Screen>
@@ -74,11 +86,17 @@ function HabitCard({ habit, today }: { habit: Habit; today: string }) {
   // This week, Monday first. Days that haven't happened yet can't be checked.
   const monday = startOfWeek(today);
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  // Letting go after a press-and-hold (moving the card) must not also count as a tap.
+  const toggle = (day: string) => {
+    if (!justHeld()) toggleHabit(habit.id, day);
+  };
 
   return (
     <Press
       scaleTo={0.985}
-      onPress={() => router.push({ pathname: '/habit/[id]', params: { id: habit.id } })}
+      onPress={() => {
+        if (!justHeld()) router.push({ pathname: '/habit/[id]', params: { id: habit.id } });
+      }}
       style={{
         padding: 16,
         borderRadius: 18,
@@ -105,7 +123,7 @@ function HabitCard({ habit, today }: { habit: Habit; today: string }) {
         </View>
         <Pressable
           hitSlop={8}
-          onPress={() => toggleHabit(habit.id, today)}
+          onPress={() => toggle(today)}
           style={{
             width: 46,
             height: 46,
@@ -129,7 +147,7 @@ function HabitCard({ habit, today }: { habit: Habit; today: string }) {
               key={d}
               hitSlop={4}
               disabled={future}
-              onPress={() => toggleHabit(habit.id, d)}
+              onPress={() => toggle(d)}
               style={{ alignItems: 'center', gap: 5, opacity: future ? 0.35 : 1 }}
             >
               <View
