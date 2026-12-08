@@ -49,7 +49,7 @@ export default function HabitsScreen() {
           }
         />
         {list.length ? (
-          <HeaderBar label="THIS WEEK" value={wPossible ? wDone / wPossible : null} detail={wPossible ? `${wDone} of ${wPossible} habit-days` : 'Check off a habit to start'} />
+          <HeaderBar label="THIS WEEK" value={wPossible ? wDone / wPossible : null} />
         ) : null}
         {list.length === 0 ? (
           <Empty
