@@ -10,7 +10,7 @@ import { addDays, startOfWeek, todayKey, weekdayShort } from '@/lib/date';
 import { moveHabit, toggleHabit } from '@/store/actions';
 import { useData, type Habit } from '@/store/data';
 import { justHeld, useDrag } from '@/store/drag';
-import { habitRate } from '@/store/habitStats';
+import { weekRate } from '@/store/habitStats';
 import { alive, habitStreak } from '@/store/selectors';
 import { alpha, useTheme } from '@/theme';
 
@@ -21,14 +21,7 @@ export default function HabitsScreen() {
   const today = todayKey();
   const list = [...alive(habits)].sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at));
   const doneToday = list.filter((h) => (h.checks ?? []).includes(today)).length;
-  const monday = startOfWeek(today);
-  let wDone = 0;
-  let wPossible = 0;
-  for (const h of list) {
-    const r = habitRate(h, monday, addDays(monday, 6), today);
-    wDone += r.done;
-    wPossible += r.possible;
-  }
+  const week = weekRate(list, today);
   const add = () => router.push({ pathname: '/habit/[id]', params: { id: 'new' } });
 
   return (
@@ -49,7 +42,7 @@ export default function HabitsScreen() {
           }
         />
         {list.length ? (
-          <HeaderBar label="THIS WEEK" value={wPossible ? wDone / wPossible : null} />
+          <HeaderBar label="THIS WEEK" value={week.rate} />
         ) : null}
         {list.length === 0 ? (
           <Empty

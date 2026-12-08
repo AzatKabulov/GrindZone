@@ -247,7 +247,7 @@ function WeekReport({ week, prev, today }: { week: WeekStat; prev?: WeekStat; to
                 </Txt>
                 {days.map((d) => {
                   const on = checks.has(d);
-                  const counts = d >= start && (d < today || (d === today && on));
+                  const counts = d >= start && d <= today;
                   return (
                     <View key={d} style={{ width: 24, alignItems: 'center' }}>
                       <View

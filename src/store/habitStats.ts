@@ -3,15 +3,16 @@ import type { Habit } from './data';
 import { alive, habitBest, habitStreak } from './selectors';
 
 /**
- * Habit analytics. A habit can be done once per day from the day it started (the day it was created,
- * or its first check if that's earlier). Rates = days done / days possible, never counting the future.
- * Today only counts once it's checked — the day isn't over, so an unchecked today isn't a miss yet.
+ * Habit analytics. A habit is due once per day from the day it started (the day it was created, or its
+ * first check if that's earlier) up to and including today; the future never counts.
+ * Rate = days done / days due. Today is due from the moment it starts, so a rate always says where you
+ * stand right now and moves with every check. (Streaks are gentler: today isn't a miss until it's over.)
  */
 
 export interface Rate {
   done: number;
   possible: number;
-  /** done / possible, or null when nothing was possible. */
+  /** done / possible, or null when nothing was due. */
   rate: number | null;
 }
 
@@ -37,13 +38,10 @@ export function habitStart(h: Habit): string {
   return first && first < created ? first : created;
 }
 
-/** Days done / possible for one habit between from and to (inclusive), capped at today. */
+/** Days done / due for one habit between from and to (inclusive), capped at today. */
 export function habitRate(h: Habit, from: string, to: string, today: string): Rate {
-  const start = habitStart(h);
-  const doneToday = (h.checks ?? []).includes(today);
-  const last = doneToday ? today : addDays(today, -1);
-  const a = from > start ? from : start;
-  const b = to < last ? to : last;
+  const a = from > habitStart(h) ? from : habitStart(h);
+  const b = to < today ? to : today;
   if (a > b) return rate(0, 0);
   const possible = diffDays(a, b) + 1;
   let done = 0;
@@ -59,6 +57,12 @@ function sumRates(list: Rate[]): Rate {
     possible += r.possible;
   }
   return rate(done, possible);
+}
+
+/** All habits together for this week (Monday → Sunday, up to today): check-ins done / check-ins due. */
+export function weekRate(habits: Habit[], today: string): Rate {
+  const monday = startOfWeek(today);
+  return sumRates(habits.map((h) => habitRate(h, monday, addDays(monday, 6), today)));
 }
 
 export function habitsStats(habitsById: Record<string, Habit>, today: string, weeks = 12) {
@@ -77,7 +81,8 @@ export function habitsStats(habitsById: Record<string, Habit>, today: string, we
   const last4 = sumRates(habits.map((h) => habitRate(h, addDays(monday, -21), today, today)));
   const prev4 = sumRates(habits.map((h) => habitRate(h, addDays(monday, -49), addDays(monday, -22), today)));
 
-  // Monday … Sunday over the whole window
+  // Monday … Sunday over the whole window. This one looks for patterns, so an unfinished today
+  // isn't a miss yet (otherwise today's weekday would look weaker every morning).
   const from = addDays(monday, -7 * (weeks - 1));
   const weekdays: Rate[] = Array.from({ length: 7 }, () => rate(0, 0));
   for (const h of habits) {
