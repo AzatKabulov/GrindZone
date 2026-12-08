@@ -1,11 +1,11 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { Empty, IconBtn, Press, Screen, ScreenTitle, Section, Txt } from '@/components/ui';
-import { fmtClock, isoToKey, relativeLabel, todayKey } from '@/lib/date';
+import { fmtWhen } from '@/lib/date';
 import { useData, type Note } from '@/store/data';
 import { alive } from '@/store/selectors';
 import { alpha, fonts, useTheme } from '@/theme';
@@ -125,9 +125,7 @@ function List({ notes }: { notes: Note[] }) {
 
 function NoteCard({ note, index }: { note: Note; index: number }) {
   const { c, accent } = useTheme();
-  const today = todayKey();
-  const day = isoToKey(note.updated_at) ?? today;
-  const when = day === today ? fmtClock(note.updated_at) : relativeLabel(day, today);
+  const hasBoth = !!note.title.trim() && !!note.body.trim();
   return (
     <Animated.View entering={FadeInDown.delay(Math.min(index, 8) * 40).duration(350)}>
       <Press
@@ -139,23 +137,33 @@ function NoteCard({ note, index }: { note: Note; index: number }) {
           backgroundColor: c.surface,
           borderWidth: 1,
           borderColor: note.pinned ? alpha(accent, 0.4) : c.border,
-          gap: 4,
+          gap: 6,
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          {note.pinned ? <Ionicons name="pin" size={12} color={accent} /> : null}
           <Txt variant="title" numberOfLines={1} style={{ flex: 1, fontSize: 15.5 }}>
             {note.title.trim() || note.body.trim().split('\n')[0]}
           </Txt>
-          <Txt variant="label" style={{ fontSize: 9.5 }}>
-            {when}
-          </Txt>
+          {note.pinned ? (
+            <View
+              accessibilityLabel="Pinned"
+              style={{ width: 26, height: 26, borderRadius: 9, backgroundColor: alpha(accent, 0.18), alignItems: 'center', justifyContent: 'center' }}
+            >
+              <MaterialCommunityIcons name="pin" size={16} color={accent} />
+            </View>
+          ) : null}
         </View>
-        {note.title.trim() && note.body.trim() ? (
+        {hasBoth ? (
           <Txt variant="small" color={c.textDim} numberOfLines={2}>
             {note.body}
           </Txt>
         ) : null}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 }}>
+          <Ionicons name="time-outline" size={11} color={c.textFaint} />
+          <Txt variant="label" color={c.textFaint} style={{ fontSize: 9.5 }}>
+            {fmtWhen(note.updated_at)}
+          </Txt>
+        </View>
       </Press>
     </Animated.View>
   );

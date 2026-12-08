@@ -1,10 +1,11 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, ScrollView, TextInput, View, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { IconBtn, Txt } from '@/components/ui';
-import { fmtClock, isoToKey, relativeLabel, todayKey } from '@/lib/date';
+import { fmtWhen } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useData } from '@/store/data';
 import { fonts, useTheme } from '@/theme';
@@ -13,7 +14,7 @@ export default function NoteEditor() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const note = useData((s) => s.notes[id]);
   const { patch, remove } = useData.getState();
-  const { c, accent } = useTheme();
+  const { c, accent, onAccent } = useTheme();
   const insets = useSafeAreaInsets();
 
   const [title, setTitle] = useState(note?.title ?? '');
@@ -66,8 +67,8 @@ export default function NoteEditor() {
   }
 
   const words = body.trim() ? body.trim().split(/\s+/).length : 0;
-  const day = isoToKey(note.updated_at) ?? todayKey();
-  const edited = day === todayKey() ? `TODAY ${fmtClock(note.updated_at)}` : relativeLabel(day);
+  const edited = fmtWhen(note.updated_at);
+  const created = fmtWhen(note.created_at);
 
   const del = () => {
     const run = () => {
@@ -88,16 +89,22 @@ export default function NoteEditor() {
         <IconBtn icon="chevron-down" size={36} onPress={close} />
         <View style={{ flex: 1, alignItems: 'center' }}>
           <Txt variant="label">EDITED {edited}</Txt>
+          {created !== edited ? (
+            <Txt variant="label" color={c.textFaint} style={{ fontSize: 9, marginTop: 2 }}>
+              WRITTEN {created}
+            </Txt>
+          ) : null}
         </View>
         <IconBtn
-          icon={note.pinned ? 'pin' : 'pin-outline'}
           size={36}
-          color={note.pinned ? accent : undefined}
+          accentFill={note.pinned}
           onPress={() => {
             patch('notes', id, { pinned: !note.pinned });
             haptic.medium();
           }}
-        />
+        >
+          <MaterialCommunityIcons name={note.pinned ? 'pin' : 'pin-outline'} size={20} color={note.pinned ? onAccent : c.text} />
+        </IconBtn>
         <IconBtn icon="trash-outline" size={36} onPress={del} />
       </View>
       <ScrollView
