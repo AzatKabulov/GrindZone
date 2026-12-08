@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { firstEmoji } from '@/lib/emoji';
 import { haptic } from '@/lib/haptics';
 import { alpha, useTheme } from '@/theme';
-import { Txt } from './ui';
+import { Input, Txt } from './ui';
 
 /** Hand-picked emoji, grouped by what tasks and habits are usually about. */
 export const EMOJI_GROUPS: { title: string; items: string[] }[] = [
@@ -103,9 +104,16 @@ export function EmojiButton({
 function EmojiSheet({ value, groups, onPick, onClose }: { value: string; groups: EmojiGroups; onPick: (e: string) => void; onClose: () => void }) {
   const { c, accent } = useTheme();
   const insets = useSafeAreaInsets();
+  // Any emoji from the system emoji keyboard: type or paste one and it is picked.
+  const [rejected, setRejected] = useState(false);
+  const typed = (text: string) => {
+    const e = firstEmoji(text);
+    if (e) onPick(e);
+    else setRejected(text.length > 0);
+  };
   return (
     <Modal transparent animationType="slide" visible onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }]} onPress={onClose} />
         <View
           style={{
@@ -138,7 +146,23 @@ function EmojiSheet({ value, groups, onPick, onClose }: { value: string; groups:
               <Ionicons name="close-circle" size={28} color={c.textFaint} />
             </Pressable>
           </View>
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12, gap: 16 }}>
+          <View style={{ paddingHorizontal: 16, paddingBottom: 12, gap: 6 }}>
+            <Input
+              value=""
+              onChangeText={typed}
+              placeholder="Any emoji: tap here, open your emoji keyboard"
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="done"
+              accessibilityLabel="Type or paste any emoji"
+            />
+            {rejected ? (
+              <Txt variant="small" color={c.danger}>
+                Not an emoji. Switch to your emoji keyboard (🌐 or 😀 key).
+              </Txt>
+            ) : null}
+          </View>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12, gap: 16 }} keyboardShouldPersistTaps="handled">
             {groups.map((g) => (
               <View key={g.title} style={{ gap: 8 }}>
                 <Txt variant="label">{g.title}</Txt>
@@ -169,7 +193,7 @@ function EmojiSheet({ value, groups, onPick, onClose }: { value: string; groups:
             ))}
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
