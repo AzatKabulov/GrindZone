@@ -41,3 +41,14 @@ export function verdict(value: number): string {
   if (value < 90) return 'STRONG';
   return 'PEAK DAY';
 }
+
+/** Blend two #RRGGBB colours (t = 0 gives a, t = 1 gives b). */
+export function mixHex(a: string, b: string, t: number): string {
+  const ch = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  return (
+    '#' +
+    [0, 1, 2]
+      .map((i) => Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * t).toString(16).padStart(2, '0'))
+      .join('')
+  );
+}
