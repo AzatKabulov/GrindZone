@@ -13,8 +13,8 @@ import { nowIso, todayKey } from '@/lib/date';
  * Deletes are soft (tombstones) so they propagate to other devices.
  */
 
-export type TableName = 'goals' | 'tasks' | 'blocks' | 'notes' | 'habits';
-export const TABLES: TableName[] = ['goals', 'tasks', 'blocks', 'notes', 'habits'];
+export type TableName = 'goals' | 'tasks' | 'blocks' | 'notes' | 'habits' | 'days';
+export const TABLES: TableName[] = ['goals', 'tasks', 'blocks', 'notes', 'habits', 'days'];
 
 interface Base {
   id: string;
@@ -86,12 +86,21 @@ export interface Habit extends Base {
   sort_order: number;
 }
 
+/** How a day went, in your own words: one row per rated day. */
+export interface Day extends Base {
+  /** The calendar day (YYYY-MM-DD). */
+  date: string;
+  /** How productive the day was, 0–100. */
+  productivity: number;
+}
+
 export interface RowMap {
   goals: Goal;
   tasks: Task;
   blocks: Block;
   notes: Note;
   habits: Habit;
+  days: Day;
 }
 
 type Fields<K extends TableName> = Omit<RowMap[K], keyof Base>;
@@ -132,6 +141,7 @@ const FIELDS: { [K in TableName]: () => Fields<K> } = {
   }),
   notes: () => ({ title: '', body: '', pinned: false }),
   habits: () => ({ title: '', emoji: '', checks: [], sort_order: 0 }),
+  days: () => ({ date: todayKey(), productivity: 0 }),
 };
 
 type TablesState = { [K in TableName]: Record<string, RowMap[K]> };
@@ -161,7 +171,7 @@ interface DataState extends TablesState {
   adopt: (ownerId: string) => void;
 }
 
-const emptyTables = (): TablesState => ({ goals: {}, tasks: {}, blocks: {}, notes: {}, habits: {} });
+const emptyTables = (): TablesState => ({ goals: {}, tasks: {}, blocks: {}, notes: {}, habits: {}, days: {} });
 
 /** Server timestamps look like 2026-11-24T14:31:55.79129+00:00 — normalise to JS ISO. */
 function normTs(v: unknown): string | null {
@@ -316,16 +326,17 @@ export const useData = create<DataState>()(
     }),
     {
       name: 'gz-data',
-      version: 3,
+      version: 4,
       // v2: tasks gained `emoji` and `subtasks`; habits table added.
       // v3: goals gained `steps` (moving old goal-linked tasks into them happens in moveGoalTasksToSteps).
+      // v4: days table added (productivity rating per day).
       migrate: (persisted) => {
         const st = (persisted ?? {}) as Partial<TablesState>;
         const tasks: Record<string, Task> = {};
         for (const [id, t] of Object.entries(st.tasks ?? {})) tasks[id] = { ...FIELDS.tasks(), ...t };
         const goals: Record<string, Goal> = {};
         for (const [id, g] of Object.entries(st.goals ?? {})) goals[id] = { ...FIELDS.goals(), ...g, steps: g.steps ?? [] };
-        return { ...st, tasks, goals, habits: st.habits ?? {} } as DataState;
+        return { ...st, tasks, goals, habits: st.habits ?? {}, days: st.days ?? {} } as DataState;
       },
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (s) => ({
@@ -334,6 +345,7 @@ export const useData = create<DataState>()(
         blocks: s.blocks,
         notes: s.notes,
         habits: s.habits,
+        days: s.days,
         dirty: s.dirty,
         cursors: s.cursors,
         ownerId: s.ownerId,

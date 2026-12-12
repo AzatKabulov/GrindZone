@@ -6,6 +6,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Display } from '@/components/Display';
 import { ProgressRing } from '@/components/ProgressRing';
 import { CountUp, Donut3D, IsoBars, Meter, Reveal, useGrow } from '@/components/wrap/charts';
 import { BLOCK_CATEGORIES } from '@/lib/categories';
@@ -179,30 +180,61 @@ function SlideBody(props: {
 
 /* ───────────────────────────── building blocks ───────────────────────────── */
 
+/** Space between the sections of a slide. */
+const SECTION = 26;
+/** Space between the lines of one headline group (kicker aside). */
+const TIGHT = 12;
+
+/** Every slide is one column, vertically centred. */
+const slideStyle = { flex: 1, justifyContent: 'center' as const, gap: SECTION };
+
 function Kicker({ children }: { children: ReactNode }) {
-  return <Text style={{ fontFamily: fonts.mono, fontSize: 12, letterSpacing: 2.4, color: DIM }}>{children}</Text>;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <View style={{ width: 18, height: 2, borderRadius: 1, backgroundColor: DIM }} />
+      <Text style={{ fontFamily: fonts.mono, fontSize: 12, lineHeight: 16, letterSpacing: 2.4, color: DIM }}>{children}</Text>
+    </View>
+  );
 }
 
-function Big({ children, size = 64 }: { children: ReactNode; size?: number }) {
-  return <Text style={{ fontFamily: fonts.display, fontSize: size, lineHeight: size * 0.98, color: WHITE, letterSpacing: 0.5 }}>{children}</Text>;
+/** The sentence that leads into a big number ("You closed"). */
+function Lead({ children }: { children: ReactNode }) {
+  return <Text style={{ fontFamily: fonts.semibold, fontSize: 20, lineHeight: 26, color: WHITE }}>{children}</Text>;
 }
 
 function Body({ children, color = DIM }: { children: ReactNode; color?: string }) {
   return <Text style={{ fontFamily: fonts.medium, fontSize: 16, lineHeight: 23, color }}>{children}</Text>;
 }
 
+const pill = {
+  flexDirection: 'row' as const,
+  alignItems: 'center' as const,
+  gap: 6,
+  alignSelf: 'flex-start' as const,
+  paddingHorizontal: 12,
+  height: 30,
+  borderRadius: 15,
+  backgroundColor: 'rgba(0,0,0,0.28)',
+};
+
 /** "+28% vs last week" with an arrow (text stays white; the arrow carries direction). */
-function Change({ now, before, vs, unit = '', pts = false }: { now: number | null; before: number | null; vs: string; unit?: string; pts?: boolean }) {
-  if (now === null || before === null) return <Text style={{ fontFamily: fonts.medium, fontSize: 14, color: FAINT }}>Nothing to compare with {vs}</Text>;
-  const diff = pts ? Math.round((now - before) * 100) : changePct(now, before);
-  if (diff === null) return <Text style={{ fontFamily: fonts.medium, fontSize: 14, color: FAINT }}>Nothing to compare with {vs}</Text>;
+function Change({ now, before, vs, pts = false }: { now: number | null; before: number | null; vs: string; pts?: boolean }) {
+  const diff = now === null || before === null ? null : pts ? Math.round((now - before) * 100) : changePct(now, before);
+  if (diff === null) {
+    return (
+      <View style={pill}>
+        <Ionicons name="information-circle-outline" size={16} color={DIM} />
+        <Text style={{ fontFamily: fonts.medium, fontSize: 13.5, color: DIM }}>Nothing to compare with {vs}</Text>
+      </View>
+    );
+  }
   const up = diff > 0;
   const same = diff === 0;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.28)' }}>
+    <View style={pill}>
       <Ionicons name={same ? 'remove' : up ? 'trending-up' : 'trending-down'} size={16} color={same ? DIM : up ? UP : DOWN} />
       <Text style={{ fontFamily: fonts.semibold, fontSize: 14, color: WHITE }}>
-        {same ? `Level with ${vs}` : `${up ? '+' : ''}${diff}${pts ? ' pts' : '%'}${unit} vs ${vs}`}
+        {same ? `Level with ${vs}` : `${up ? '+' : ''}${diff}${pts ? ' pts' : '%'} vs ${vs}`}
       </Text>
     </View>
   );
@@ -215,17 +247,18 @@ function Cover({ wrap, active, width, offset, onPickWeek }: { wrap: Wrap; active
   const w = wrap.week;
   return (
     <View style={{ flex: 1, justifyContent: 'space-between' }} pointerEvents="box-none">
-      <View pointerEvents="box-none" style={{ gap: 14 }}>
+      <View pointerEvents="box-none" style={{ gap: 18 }}>
         <Reveal active={active}>
           <Kicker>{wrap.isCurrent ? 'THIS WEEK, SO FAR' : 'YOUR WEEK'}</Kicker>
         </Reveal>
-        <Reveal active={active} delay={120}>
-          <Big size={92}>YOUR WEEK.{'\n'}WRAPPED.</Big>
+        <Reveal active={active} delay={120} style={{ gap: 10 }}>
+          <Display size={104} fit={width}>YOUR WEEK.</Display>
+          <Display size={104} fit={width}>WRAPPED.</Display>
         </Reveal>
         <Reveal active={active} delay={260}>
           <Body color={WHITE}>{rangeLabel(w)}</Body>
         </Reveal>
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
           {[
             { o: -1, label: 'LAST WEEK' },
             { o: 0, label: 'THIS WEEK' },
@@ -235,42 +268,42 @@ function Cover({ wrap, active, width, offset, onPickWeek }: { wrap: Wrap; active
               onPress={() => onPickWeek(c.o)}
               style={{ paddingHorizontal: 14, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: offset === c.o ? WHITE : 'rgba(0,0,0,0.28)' }}
             >
-              <Text style={{ fontFamily: fonts.mono, fontSize: 11, letterSpacing: 1.6, color: offset === c.o ? '#0A0A0C' : WHITE }}>{c.label}</Text>
+              <Text style={{ fontFamily: fonts.mono, fontSize: 11, lineHeight: 14, letterSpacing: 1.6, color: offset === c.o ? '#0A0A0C' : WHITE }}>{c.label}</Text>
             </Pressable>
           ))}
         </View>
       </View>
       <View pointerEvents="none">
         <IsoBars values={w.perDay} labels={DAYS} color="#FFD3BD" width={width} height={150} progress={p} />
-        <Text style={{ marginTop: 18, fontFamily: fonts.mono, fontSize: 11, letterSpacing: 2, color: DIM, textAlign: 'center' }}>TAP TO START  →</Text>
+        <Text style={{ marginTop: 18, fontFamily: fonts.mono, fontSize: 11, lineHeight: 14, letterSpacing: 2, color: DIM, textAlign: 'center' }}>TAP TO START  →</Text>
       </View>
     </View>
   );
 }
 
-function TasksSlide({ wrap, active }: { wrap: Wrap; active: boolean }) {
+function TasksSlide({ wrap, active, width }: { wrap: Wrap; active: boolean; width: number }) {
   const w = wrap.week;
   const pv = wrap.prev;
   const p = useGrow(active, 1100, 500);
   const pct = w.completion ?? 0;
   return (
-    <View style={{ flex: 1, justifyContent: 'center', gap: 22 }} pointerEvents="box-none">
+    <View style={slideStyle} pointerEvents="box-none">
       <Reveal active={active}>
         <Kicker>TASKS</Kicker>
       </Reveal>
-      <Reveal active={active} delay={100}>
-        <Body color={WHITE}>You closed</Body>
-        <CountUp to={w.tasksDone} active={active} style={{ fontFamily: fonts.display, fontSize: 150, lineHeight: 150, color: WHITE }} />
-        <Big size={40}>{w.tasksDone === 1 ? 'TASK' : 'TASKS'}</Big>
+      <Reveal active={active} delay={100} style={{ gap: TIGHT }}>
+        <Lead>You closed</Lead>
+        <CountUp to={w.tasksDone} active={active} size={150} />
+        <Display size={44} fit={width}>{w.tasksDone === 1 ? 'TASK' : 'TASKS'}</Display>
       </Reveal>
       <Reveal active={active} delay={300}>
         <Change now={w.tasksDone} before={pv.tasksDone} vs={wrap.prevLabel} />
       </Reveal>
       {w.completion !== null ? (
-        <Reveal active={active} delay={450} style={{ gap: 10 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
-            <Text style={{ flex: 1, fontFamily: fonts.mono, fontSize: 11, letterSpacing: 2, color: DIM }}>COMPLETION RATE</Text>
-            <Text style={{ fontFamily: fonts.display, fontSize: 30, color: WHITE }}>{Math.round(pct * 100)}%</Text>
+        <Reveal active={active} delay={450} style={{ gap: 12 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
+            <Text style={{ flex: 1, fontFamily: fonts.mono, fontSize: 11, lineHeight: 14, letterSpacing: 2, color: DIM }}>COMPLETION RATE</Text>
+            <Display size={34}>{`${Math.round(pct * 100)}%`}</Display>
           </View>
           <View style={{ height: 14, borderRadius: 7, backgroundColor: 'rgba(255,255,255,0.15)', overflow: 'hidden' }}>
             <View style={{ width: `${pct * 100 * p}%`, height: '100%', borderRadius: 7, backgroundColor: progressColor(pct) }} />
@@ -290,25 +323,25 @@ function DaysSlide({ wrap, active, width }: { wrap: Wrap; active: boolean; width
   const p = useGrow(active, 1300, 300);
   const best = w.bestDay;
   return (
-    <View style={{ flex: 1, justifyContent: 'center', gap: 22 }} pointerEvents="box-none">
+    <View style={slideStyle} pointerEvents="box-none">
       <Reveal active={active}>
         <Kicker>DAY BY DAY</Kicker>
       </Reveal>
-      <Reveal active={active} delay={100}>
+      <Reveal active={active} delay={100} style={{ gap: TIGHT }}>
         {best ? (
           <>
-            <Big size={56}>{DAY_NAMES[best.index]}</Big>
-            <Big size={56}>WAS YOUR DAY.</Big>
-            <View style={{ height: 8 }} />
+            <Display size={64} fit={width}>{DAY_NAMES[best.index]}</Display>
+            <Display size={64} fit={width}>WAS YOUR DAY.</Display>
+            <View style={{ height: 6 }} />
             <Body>
               {best.count} {best.count === 1 ? 'task' : 'tasks'} done — your best day this week.
             </Body>
           </>
         ) : (
-          <Big size={52}>A QUIET WEEK.</Big>
+          <Display size={64} fit={width}>A QUIET WEEK.</Display>
         )}
       </Reveal>
-      <Reveal active={active} delay={250} style={{ gap: 12 }}>
+      <Reveal active={active} delay={250} style={{ gap: 14 }}>
         <IsoBars values={w.perDay} ghost={wrap.prev.perDay} labels={DAYS} color="#7DD3FC" width={width} height={200} progress={p} highlight={best?.index} />
         <View style={{ flexDirection: 'row', gap: 16, justifyContent: 'center' }}>
           <Legend swatch={<View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: '#7DD3FC' }} />} label="This week" />
@@ -326,7 +359,7 @@ function Legend({ swatch, label }: { swatch: ReactNode; label: string }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       {swatch}
-      <Text style={{ fontFamily: fonts.medium, fontSize: 13, color: DIM }}>{label}</Text>
+      <Text style={{ fontFamily: fonts.medium, fontSize: 13, lineHeight: 18, color: DIM }}>{label}</Text>
     </View>
   );
 }
@@ -338,29 +371,30 @@ function HabitsSlide({ wrap, active }: { wrap: Wrap; active: boolean }) {
   const top = sorted[0];
   const rate = w.habitRate ?? 0;
   return (
-    <View style={{ flex: 1, justifyContent: 'center', gap: 20 }} pointerEvents="box-none">
+    <View style={{ ...slideStyle, gap: 22 }} pointerEvents="box-none">
       <Reveal active={active}>
         <Kicker>HABITS</Kicker>
       </Reveal>
-      <Reveal active={active} delay={100}>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-          <CountUp to={rate * 100} active={active} format={(n) => `${Math.round(n)}`} style={{ fontFamily: fonts.display, fontSize: 130, lineHeight: 130, color: WHITE }} />
-          <Big size={56}>%</Big>
+      <Reveal active={active} delay={100} style={{ gap: TIGHT }}>
+        {/* number and % share a baseline: Display boxes end exactly at the baseline */}
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6 }}>
+          <CountUp to={rate * 100} active={active} size={130} />
+          <Display size={56}>%</Display>
         </View>
-        <Big size={36}>CONSISTENCY</Big>
+        <Display size={38}>CONSISTENCY</Display>
       </Reveal>
       <Reveal active={active} delay={250}>
         <Change now={w.habitRate} before={wrap.prev.habitRate} vs={wrap.prevLabel} pts />
       </Reveal>
       <Reveal active={active} delay={380} style={{ gap: 14 }}>
         {w.habits.slice(0, 5).map((h) => (
-          <View key={h.id} style={{ gap: 6 }}>
+          <View key={h.id} style={{ gap: 7 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={{ fontSize: 16 }}>{h.emoji || '•'}</Text>
-              <Text style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 15, color: WHITE }} numberOfLines={1}>
+              <Text style={{ fontSize: 16, lineHeight: 20 }}>{h.emoji || '•'}</Text>
+              <Text style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 15, lineHeight: 20, color: WHITE }} numberOfLines={1}>
                 {h.title}
               </Text>
-              <Text style={{ fontFamily: fonts.mono, fontSize: 12, color: DIM }}>
+              <Text style={{ fontFamily: fonts.mono, fontSize: 12, lineHeight: 16, color: DIM }}>
                 {h.done}/{h.possible}
               </Text>
             </View>
@@ -382,14 +416,14 @@ function FocusSlide({ wrap, active, width, focusMin }: { wrap: Wrap; active: boo
   const p = useGrow(active, 1200, 350);
   const minutes = w.focusSessions * focusMin;
   return (
-    <View style={{ flex: 1, justifyContent: 'center', gap: 22 }} pointerEvents="box-none">
+    <View style={slideStyle} pointerEvents="box-none">
       <Reveal active={active}>
         <Kicker>DEEP WORK</Kicker>
       </Reveal>
-      <Reveal active={active} delay={100}>
-        <CountUp to={w.focusSessions} active={active} style={{ fontFamily: fonts.display, fontSize: 150, lineHeight: 150, color: WHITE }} />
-        <Big size={40}>FOCUS {w.focusSessions === 1 ? 'SESSION' : 'SESSIONS'}</Big>
-        <View style={{ height: 8 }} />
+      <Reveal active={active} delay={100} style={{ gap: TIGHT }}>
+        <CountUp to={w.focusSessions} active={active} size={150} />
+        <Display size={44} fit={width}>{`FOCUS ${w.focusSessions === 1 ? 'SESSION' : 'SESSIONS'}`}</Display>
+        <View style={{ height: 4 }} />
         <Body>≈ {fmtDuration(minutes).toLowerCase()} of locked-in time.</Body>
       </Reveal>
       <Reveal active={active} delay={250}>
@@ -408,13 +442,13 @@ function PlanSlide({ wrap, active, width, accent }: { wrap: Wrap; active: boolea
   const slices = w.plannedByCat.map((s) => ({ ...s, value: s.min, color: BLOCK_CATEGORIES[s.cat]?.color ?? accent, label: BLOCK_CATEGORIES[s.cat]?.label ?? s.cat }));
   const size = Math.min(width, 300);
   return (
-    <View style={{ flex: 1, justifyContent: 'center', gap: 20 }} pointerEvents="box-none">
+    <View style={{ ...slideStyle, gap: 22 }} pointerEvents="box-none">
       <Reveal active={active}>
         <Kicker>YOUR TIME</Kicker>
       </Reveal>
-      <Reveal active={active} delay={100}>
-        <Big size={88}>{fmtDuration(w.plannedMin)}</Big>
-        <Big size={36}>PLANNED IN BLOCKS</Big>
+      <Reveal active={active} delay={100} style={{ gap: TIGHT }}>
+        <Display size={96} fit={width}>{fmtDuration(w.plannedMin)}</Display>
+        <Display size={38} fit={width}>PLANNED IN BLOCKS</Display>
       </Reveal>
       <Reveal active={active} delay={220}>
         <Change now={w.plannedMin} before={wrap.prev.plannedMin} vs={wrap.prevLabel} />
@@ -435,7 +469,7 @@ function PlanSlide({ wrap, active, width, accent }: { wrap: Wrap; active: boolea
   );
 }
 
-function MomentumSlide({ wrap, active }: { wrap: Wrap; active: boolean }) {
+function MomentumSlide({ wrap, active, width }: { wrap: Wrap; active: boolean; width: number }) {
   const w = wrap.week;
   const totalTod = w.timeOfDay.reduce((a, b) => a + b, 0);
   const peak = totalTod ? w.timeOfDay.indexOf(Math.max(...w.timeOfDay)) : -1;
@@ -448,14 +482,18 @@ function MomentumSlide({ wrap, active }: { wrap: Wrap; active: boolean }) {
   const n = w.days.length;
 
   return (
-    <View style={{ flex: 1, justifyContent: 'center', gap: 22 }} pointerEvents="box-none">
+    <View style={{ ...slideStyle, gap: 24 }} pointerEvents="box-none">
       <Reveal active={active}>
         <Kicker>MOMENTUM</Kicker>
       </Reveal>
       {persona ? (
-        <Reveal active={active} delay={100} style={{ gap: 8 }}>
-          <Body color={WHITE}>You&apos;re a</Body>
-          <Big size={62}>{persona.name}</Big>
+        <Reveal active={active} delay={100} style={{ gap: TIGHT }}>
+          <Lead>You&apos;re a</Lead>
+          {/* one word per line, so even the long names stay big */}
+          {persona.name.split(' ').map((word) => (
+            <Display key={word} size={76} fit={width}>{word}</Display>
+          ))}
+          <View style={{ height: 2 }} />
           <Body>
             {Math.round((w.timeOfDay[peak] / totalTod) * 100)}% of your tasks got done {persona.when}.
           </Body>
@@ -482,15 +520,15 @@ function MomentumSlide({ wrap, active }: { wrap: Wrap; active: boolean }) {
 
 function Tile({ icon, value, label }: { icon: 'flame' | 'calendar' | 'footsteps' | 'trophy'; value: string; label: string }) {
   return (
-    <View style={{ flex: 1, padding: 16, borderRadius: 18, backgroundColor: 'rgba(0,0,0,0.3)', gap: 6, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
+    <View style={{ flex: 1, padding: 16, borderRadius: 18, backgroundColor: 'rgba(0,0,0,0.3)', gap: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
       <Ionicons name={icon} size={18} color={WHITE} />
-      <Text style={{ fontFamily: fonts.display, fontSize: 40, lineHeight: 42, color: WHITE }}>{value}</Text>
-      <Text style={{ fontFamily: fonts.mono, fontSize: 10, letterSpacing: 1.6, color: DIM }}>{label}</Text>
+      <Display size={46} tracking={0.5}>{value}</Display>
+      <Text style={{ fontFamily: fonts.mono, fontSize: 10, lineHeight: 13, letterSpacing: 1.6, color: DIM }} numberOfLines={1}>{label}</Text>
     </View>
   );
 }
 
-function ScoreSlide({ wrap, active, focusMin }: { wrap: Wrap; active: boolean; focusMin: number }) {
+function ScoreSlide({ wrap, active, width, focusMin }: { wrap: Wrap; active: boolean; width: number; focusMin: number }) {
   const w = wrap.week;
   const pv = wrap.prev;
   const { title, line } = scoreTitle(w.score);
@@ -515,18 +553,20 @@ function ScoreSlide({ wrap, active, focusMin }: { wrap: Wrap; active: boolean; f
     { label: 'Goal steps', now: String(w.stepsDone), before: String(pv.stepsDone), diff: w.stepsDone - pv.stepsDone },
   ];
   const ringColor = progressColor(w.score / 100);
+  const RING = 124;
+  const GAP = 18;
 
   return (
-    <View style={{ flex: 1, justifyContent: 'center', gap: 18 }} pointerEvents="box-none">
+    <View style={{ ...slideStyle, gap: 18 }} pointerEvents="box-none">
       <Reveal active={active}>
         <Kicker>WEEKLY SCORE</Kicker>
       </Reveal>
-      <Reveal active={active} delay={80} style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
-        <ProgressRing value={active ? w.score / 100 : 0} size={124} stroke={11} color={ringColor}>
-          <CountUp to={w.score} active={active} style={{ fontFamily: fonts.display, fontSize: 54, color: WHITE, marginTop: 4 }} />
+      <Reveal active={active} delay={80} style={{ flexDirection: 'row', alignItems: 'center', gap: GAP }}>
+        <ProgressRing value={active ? w.score / 100 : 0} size={RING} stroke={11} color={ringColor}>
+          <CountUp to={w.score} active={active} size={58} />
         </ProgressRing>
-        <View style={{ flex: 1, gap: 6 }}>
-          <Big size={40}>{title}</Big>
+        <View style={{ flex: 1, gap: 10 }}>
+          <Display size={42} fit={width - RING - GAP}>{title}</Display>
           <Body>{line}</Body>
         </View>
       </Reveal>
@@ -544,7 +584,7 @@ function ScoreSlide({ wrap, active, focusMin }: { wrap: Wrap; active: boolean; f
         </View>
         {rows.map((r) => (
           <View key={r.label} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.12)' }}>
-            <Text style={{ flex: 1, fontFamily: fonts.medium, fontSize: 14, color: DIM }}>{r.label}</Text>
+            <Text style={{ flex: 1, fontFamily: fonts.medium, fontSize: 14, lineHeight: 19, color: DIM }}>{r.label}</Text>
             <Text style={[td, { color: WHITE, fontFamily: fonts.semibold }]}>{r.now}</Text>
             <Text style={td}>{r.before}</Text>
             <View style={{ width: 28, alignItems: 'flex-end' }}>
@@ -558,11 +598,11 @@ function ScoreSlide({ wrap, active, focusMin }: { wrap: Wrap; active: boolean; f
         ))}
       </Reveal>
       <Reveal active={active} delay={440}>
-        <Text style={{ fontFamily: fonts.mono, fontSize: 11, letterSpacing: 1.8, color: DIM, textAlign: 'center' }}>SCREENSHOT IT. THEN BEAT IT NEXT WEEK.</Text>
+        <Text style={{ fontFamily: fonts.mono, fontSize: 11, lineHeight: 15, letterSpacing: 1.8, color: DIM, textAlign: 'center' }}>SCREENSHOT IT. THEN BEAT IT NEXT WEEK.</Text>
       </Reveal>
     </View>
   );
 }
 
-const th = { width: 64, textAlign: 'right' as const, fontFamily: fonts.mono, fontSize: 9.5, letterSpacing: 1.4, color: FAINT };
-const td = { width: 64, textAlign: 'right' as const, fontFamily: fonts.medium, fontSize: 14, color: DIM };
+const th = { width: 64, textAlign: 'right' as const, fontFamily: fonts.mono, fontSize: 9.5, lineHeight: 13, letterSpacing: 1.4, color: FAINT };
+const td = { width: 64, textAlign: 'right' as const, fontFamily: fonts.medium, fontSize: 14, lineHeight: 19, color: DIM };

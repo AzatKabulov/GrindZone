@@ -76,7 +76,8 @@ Most productivity apps split the day across separate tools: one for to-dos, one 
 
 | Area | What it does |
 |---|---|
-| **Today** | Your line for the day (tap to write your own and pick its size, or get a new one each day), one card with how the day is going (tasks ring, streak, focus time, plan time left, goals %), a "now / then" card from your plan with a live progress bar, **today's habits as chips you tick right there**, and today's tasks with quick add. |
+| **Today** | Your line for the day (tap to write your own and pick its size, or get a new one each day), one card with how the day is going (tasks ring, streak, **today's productivity**, focus time, plan time left, goals %), a "now / then" card from your plan with a live progress bar, a **month of productivity rings**, **today's habits as chips you tick right there**, and today's tasks with quick add. |
+| **Productivity** | Rate how productive a day was, 0–100, by **turning a ring** (starts at 12 o'clock and fills clockwise, the number sits in the middle). Haptic ticks at every percent, a firmer notch every 10, a bump at the ends; the rating saves when you let go. Pick any day with the arrows or the strip of the last weeks. On Today, every day of the month is a small ring filled to its rating in your accent colour: **tap or hold a day** and a bubble opens on it with the exact percentage (tap it to change that day). |
 | **Weekly Wrap** | Your week as a story, Spotify Wrapped style: tasks closed, your best day on a **3D bar chart**, habit consistency, deep-work sessions, where your planned time went on a **3D donut**, your "persona" (morning grinder, night owl…), streak, and a **weekly score** with a table comparing every stat to the week before (or the same days last week while the week is still going). |
 | **Tasks** | One list grouped into Overdue, Today, Upcoming and Someday, with **today's productivity** as a bar in the header that turns from red through orange to green as you get closer to 100%. Each task can have an **emoji**, a **priority** shown as an emoji on the right (🔴 high · 🟠 medium · 🟢 low), a due date, notes and a **checklist of steps**. **Swipe left** on a task to delete it (a long swipe deletes straight away; a toast lets you undo). |
 | **Task history** | A month calendar where every day is coloured by how much of that day's list got done (red → amber → light green → green) and shows done/total. Tap a day to see what you finished and what you missed. |
@@ -139,6 +140,7 @@ flowchart LR
 | `blocks` | `date`, `start_min`, `end_min` (minutes since midnight), `title`, `category`, `note` |
 | `goals` | `title`, `why`, `target_date`, `status`, `achieved_at`, `steps` (jsonb checklist) |
 | `habits` | `title`, `emoji`, `checks` (jsonb array of `YYYY-MM-DD` dates) |
+| `days` | `date`, `productivity` (0–100): one row per day you rated |
 | `notes` | `title`, `body`, `pinned` |
 
 Every table also has `id` (client-generated UUID), `user_id`, `created_at`, `updated_at`, `deleted` and `server_updated_at`, plus a `(user_id, server_updated_at)` index for the pull query. The full schema is in [`supabase/migrations/`](supabase/migrations).
@@ -225,13 +227,14 @@ src/
 │   ├── focus.tsx         # Pomodoro timer
 │   ├── wrap.tsx          # Weekly Wrap (story slides)
 │   ├── history.tsx       # Task history calendar (shared MonthCalendar)
+│   ├── productivity.tsx  # Rate a day 0–100 on a draggable ring
 │   ├── habits-stats.tsx  # Habit analytics
 │   ├── goals-history.tsx # Achieved goals
 │   ├── notes.tsx         # Notes list
 │   ├── settings.tsx      # Profile, stats, theme, account
 │   ├── sign-in.tsx       # Auth
 │   └── _layout.tsx       # Fonts, auth guard, global hosts (rewards, preview, focus engine)
-├── components/           # UI kit, TaskRow, ReorderableTasks, Heatmap, ProgressRing, TaskPeek, pickers…
+├── components/           # UI kit, TaskRow, ReorderableTasks, Heatmap, ProgressRing, TaskPeek, pickers, Display (trimmed Bebas Neue), productivity/ (Dial, MiniRing, month calendar)…
 ├── store/
 │   ├── data.ts           # Persisted local database (tables, dirty set, cursors, migrations)
 │   ├── sync.ts           # Push/pull sync engine

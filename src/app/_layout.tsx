@@ -96,6 +96,8 @@ export default function RootLayout() {
             <Stack.Screen name="history" options={sheet} />
             <Stack.Screen name="goals-history" options={sheet} />
             <Stack.Screen name="habits-stats" options={sheet} />
+            {/* no swipe-down to dismiss: turning the dial is a vertical drag too */}
+            <Stack.Screen name="productivity" options={{ ...sheet, gestureEnabled: false }} />
             <Stack.Screen name="wrap" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
             <Stack.Screen name="notes" />
           </Stack.Protected>

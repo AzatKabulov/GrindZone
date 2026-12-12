@@ -3,6 +3,7 @@ import { Text, View, type StyleProp, type TextStyle } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import Svg, { G, Path, Polygon, Rect } from 'react-native-svg';
 
+import { Display, displayWidth } from '@/components/Display';
 import { shade } from '@/lib/productivity';
 import { fonts } from '@/theme';
 
@@ -27,22 +28,28 @@ export function useGrow(active: boolean, duration = 1100, delay = 150): number {
   return p;
 }
 
-/** A number that counts up when its slide opens. */
+/** A big number that counts up when its slide opens. Reserves the width of its final value, so nothing beside it shifts while it counts. */
 export function CountUp({
   to,
   active,
   format = (n) => String(Math.round(n)),
-  style,
+  size,
+  color,
   delay = 200,
 }: {
   to: number;
   active: boolean;
   format?: (n: number) => string;
-  style?: StyleProp<TextStyle>;
+  size: number;
+  color?: string;
   delay?: number;
 }) {
   const p = useGrow(active, 1200, delay);
-  return <Text style={style}>{format(to * p)}</Text>;
+  return (
+    <Display size={size} color={color} tracking={0} style={{ minWidth: displayWidth(format(to), size) }}>
+      {format(to * p)}
+    </Display>
+  );
 }
 
 /** Fades and slides its children in each time the slide opens. Not touchable unless `interactive`, so taps reach the story's tap zones. */

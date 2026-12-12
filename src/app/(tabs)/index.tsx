@@ -8,6 +8,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PulseDot } from '@/components/bits';
 import { FocusPill } from '@/components/FocusEngine';
 import { DoneToggle, QuickAdd } from '@/components/ListBits';
+import { ProductivityMonth } from '@/components/productivity/MonthCard';
+import { ProductivityTile } from '@/components/productivity/Tile';
 import { ProgressRing } from '@/components/ProgressRing';
 import { ReorderableTasks } from '@/components/ReorderableTasks';
 import { SwipeToDelete } from '@/components/SwipeToDelete';
@@ -29,9 +31,9 @@ import { alpha, fonts, useTheme } from '@/theme';
 
 /**
  * Today = one question: what do I do today?
- * Your line for the day, one card with how the day is going (tasks, streak, focus, plan time left,
- * goals), what's on the schedule now and next, today's habits to tick off, and today's tasks.
- * (The long-term activity map lives in Profile.)
+ * Your line for the day, one card with how the day is going (tasks, streak, productivity, focus, plan
+ * time left, goals), what's on the schedule now and next, the month of productivity rings, today's
+ * habits to tick off, and today's tasks. (The long-term activity map lives in Profile.)
  */
 export default function TodayScreen() {
   const { c, accent } = useTheme();
@@ -132,6 +134,7 @@ export default function TodayScreen() {
                     </Txt>
                   </View>
                 </View>
+                <ProductivityTile />
               </View>
               <View style={{ height: 1, backgroundColor: c.border }} />
               <View style={{ flexDirection: 'row' }}>
@@ -162,6 +165,9 @@ export default function TodayScreen() {
           {current || upcoming[0] ? (
             <ScheduleLine block={current ?? upcoming[0]} isNow={!!current} nowMin={nowMin} next={current ? upcoming[0] : upcoming[1]} />
           ) : null}
+
+          {/* The month, one ring per day: how productive each day was */}
+          <ProductivityMonth />
 
           {/* Today's habits: tick them off right here */}
           {habitList.length ? <HabitStrip habits={habitList} today={today} /> : null}
