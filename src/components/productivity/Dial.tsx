@@ -189,7 +189,8 @@ export function Dial({
 
         {/* the number in the middle; touches pass through to the ring */}
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', gap: 12 }]}>
-          <Text style={{ fontFamily: fonts.mono, fontSize: 10.5, lineHeight: 14, letterSpacing: 1.8, color: c.textDim }}>PRODUCTIVITY</Text>
+          {/* invisible twin of the word below, so the number stays exactly in the middle */}
+          <View style={{ height: 15 }} />
           {/* the % hangs off the top right; an equal spacer on the left keeps the number itself centred */}
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 4 }}>
             <View style={{ width: pctWidth - 4 }} />
@@ -200,8 +201,8 @@ export function Dial({
               <Display size={pctSize} color={c.textDim} tracking={0}>%</Display>
             </View>
           </View>
-          <Text style={{ fontFamily: fonts.mono, fontSize: 11, lineHeight: 15, letterSpacing: 1.8, color: rated ? accent : c.textDim }}>
-            {rated ? verdict(shown) : 'DRAG THE RING'}
+          <Text style={{ fontFamily: fonts.mono, fontSize: 11, lineHeight: 15, letterSpacing: 1.8, color: accent, opacity: rated ? 1 : 0 }}>
+            {verdict(shown)}
           </Text>
         </View>
       </View>
