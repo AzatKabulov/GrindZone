@@ -1,20 +1,55 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedProps, useAnimatedReaction, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import Svg, { Circle, G, Line } from 'react-native-svg';
+import Svg, { Circle, Defs, G, Line, Path, RadialGradient, Stop } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { Display, displayWidth } from '@/components/Display';
 import { alpha as withAlpha, fonts, useTheme } from '@/theme';
-import { followDial, pointAt, TAU, valueAtPoint, verdict } from '@/lib/dial';
+import { followDial, mixHex, pointAt, TAU, valueAtPoint, verdict } from '@/lib/dial';
 import { haptic } from '@/lib/haptics';
+import { shade } from '@/lib/productivity';
 
 const ACircle = Animated.createAnimatedComponent(Circle);
+
+/** Glow layers, widest first: how much wider than the ring, and the opacity in dark / light mode. */
+const GLOW = [
+  { extra: 20, dark: 0.04, light: 0.03 },
+  { extra: 12, dark: 0.06, light: 0.045 },
+  { extra: 5, dark: 0.1, light: 0.07 },
+];
+
+/**
+ * A full ring painted as a conic gradient: 120 short arcs, each in its own colour of `ramp`.
+ * SVG has no conic gradients, so this is built once (memoised) and the Dial just covers the part
+ * of it that the rating hasn't reached.
+ */
+const GradientRing = memo(function GradientRing({ cx, R, stroke, ramp }: { cx: number; R: number; stroke: number; ramp: (t: number) => string }) {
+  const N = 120;
+  const segs = Array.from({ length: N }, (_, i) => {
+    const a0 = (i / N) * TAU - Math.PI / 2;
+    const a1 = ((i + 1) / N) * TAU - Math.PI / 2 + 0.014; // a hair of overlap hides the seams
+    const x0 = cx + R * Math.cos(a0);
+    const y0 = cx + R * Math.sin(a0);
+    const x1 = cx + R * Math.cos(a1);
+    const y1 = cx + R * Math.sin(a1);
+    return { d: `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${R} ${R} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`, color: ramp((i + 0.5) / N) };
+  });
+  return (
+    <G>
+      {segs.map((sg, i) => (
+        <Path key={i} d={sg.d} stroke={sg.color} strokeWidth={stroke} fill="none" />
+      ))}
+    </G>
+  );
+});
 
 /**
  * A round slider for "how productive was this day": grab the ring anywhere and turn it.
  *   - starts at 12 o'clock and fills clockwise, 0 → 100, with the number in the middle
+ *   - the arc is a gradient in the accent colour (dim at the start, bright at the knob) with a soft
+ *     glow, a bead for a knob, and ticks that light up as the arc passes them
  *   - the arc and the knob follow the finger on the UI thread; the number and the haptic ticks
  *     only update when the whole percent changes
  *   - every percent is a light tick, every 10 a firmer notch, the ends a heavy bump
@@ -34,14 +69,20 @@ export function Dial({
   dayKey: string;
   onCommit: (v: number) => void;
 }) {
-  const { c, accent } = useTheme();
+  const { c, accent, isDark } = useTheme();
 
-  const STROKE = Math.round(size * 0.095);
-  const BAND = 12; // tick marks around the outside
+  const STROKE = Math.round(size * 0.07);
+  const BAND = 10; // tick marks around the outside
   const cx = size / 2;
-  const R = size / 2 - BAND - 12 - STROKE / 2;
+  const R = size / 2 - BAND - 14 - STROKE / 2;
   const circ = 2 * Math.PI * R;
-  const KNOB = STROKE * 0.66;
+  const KNOB = STROKE * 0.78;
+
+  // The arc runs from a deeper tone of the accent to a brighter one (the other way round on light paper).
+  const ramp = useMemo(() => {
+    const [lo, hi] = isDark ? [shade(accent, 0.7), shade(accent, 1.24)] : [shade(accent, 1.22), shade(accent, 0.82)];
+    return (t: number) => (t < 0.55 ? mixHex(lo, accent, t / 0.55) : mixHex(accent, hi, (t - 0.55) / 0.45));
+  }, [accent, isDark]);
 
   const p = useSharedValue(value ?? 0);
   const last = useSharedValue(Math.round(value ?? 0));
@@ -120,10 +161,24 @@ export function Dial({
     },
   });
 
-  const arc = useAnimatedProps(() => ({ strokeDashoffset: circ * (1 - p.get() / 100) }));
-  const knob = useAnimatedProps(() => {
+  // Wide, faint arcs under the ring: the glow (a few stacked layers fade out softly).
+  const glow = useAnimatedProps(() => ({ strokeDashoffset: circ * (1 - p.get() / 100) }));
+  // The gradient ring is always drawn in full; this track-coloured arc covers whatever is past the knob.
+  const cover = useAnimatedProps(() => ({ strokeDasharray: `0 ${(circ * p.get()) / 100} ${circ} ${circ}` }));
+  // Soft light in the middle that gets stronger as the day gets better.
+  const core = useAnimatedProps(() => ({ opacity: 0.3 + 0.7 * (p.get() / 100) }));
+  // The knob: a halo, the bead and a dot in it, all riding the ring.
+  const halo = useAnimatedProps(() => {
     const pt = pointAt(cx, cx, R, p.get());
-    return { cx: pt.x, cy: pt.y, r: KNOB * (1 + 0.2 * grab.get()) };
+    return { cx: pt.x, cy: pt.y, r: KNOB * (1.8 + 0.45 * grab.get()), opacity: 0.75 + 0.25 * grab.get() };
+  });
+  const bead = useAnimatedProps(() => {
+    const pt = pointAt(cx, cx, R, p.get());
+    return { cx: pt.x, cy: pt.y, r: KNOB * (1 + 0.18 * grab.get()) };
+  });
+  const dot = useAnimatedProps(() => {
+    const pt = pointAt(cx, cx, R, p.get());
+    return { cx: pt.x, cy: pt.y, r: KNOB * 0.3 };
   });
 
   const ticks = useMemo(
@@ -131,8 +186,8 @@ export function Dial({
       Array.from({ length: 50 }, (_, i) => {
         const v = i * 2;
         const a = (v / 100) * TAU - Math.PI / 2;
-        const outer = size / 2 - 1.5;
-        const inner = outer - (v === 0 ? 12 : i % 5 === 0 ? 9 : 5);
+        const outer = size / 2 - 2;
+        const inner = outer - (v === 0 ? 11 : i % 5 === 0 ? 8 : 4);
         return { v, major: i % 5 === 0, x1: cx + outer * Math.cos(a), y1: cx + outer * Math.sin(a), x2: cx + inner * Math.cos(a), y2: cx + inner * Math.sin(a) };
       }),
     [size, cx],
@@ -154,6 +209,19 @@ export function Dial({
         onAccessibilityAction={(e) => onCommit(Math.max(0, Math.min(100, shown + (e.nativeEvent.actionName === 'increment' ? 5 : -5))))}
       >
         <Svg width={size} height={size}>
+          <Defs>
+            <RadialGradient id="dialCore" cx="50%" cy="50%" r="50%">
+              <Stop offset="0" stopColor={accent} stopOpacity={isDark ? 0.2 : 0.14} />
+              <Stop offset="0.7" stopColor={accent} stopOpacity={isDark ? 0.05 : 0.04} />
+              <Stop offset="1" stopColor={accent} stopOpacity={0} />
+            </RadialGradient>
+            <RadialGradient id="dialHalo" cx="50%" cy="50%" r="50%">
+              <Stop offset="0" stopColor={accent} stopOpacity={0.5} />
+              <Stop offset="1" stopColor={accent} stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+
+          {/* ticks light up in the ring's own colours as the arc passes them */}
           {ticks.map((t) => {
             const lit = rated && t.v <= shown;
             const start = t.v === 0;
@@ -164,27 +232,47 @@ export function Dial({
                 y1={t.y1}
                 x2={t.x2}
                 y2={t.y2}
-                stroke={start || lit ? accent : t.major ? c.textFaint : c.borderStrong}
-                strokeWidth={start ? 2.6 : t.major ? 2 : 1.4}
+                stroke={lit || start ? ramp(t.v / 100) : t.major ? c.textFaint : c.borderStrong}
+                strokeWidth={start ? 2.4 : t.major ? 1.8 : 1.2}
                 strokeLinecap="round"
               />
             );
           })}
+
+          {rated ? <ACircle cx={cx} cy={cx} r={R - STROKE / 2} fill="url(#dialCore)" animatedProps={core} /> : null}
           <Circle cx={cx} cy={cx} r={R} stroke={c.surface3} strokeWidth={STROKE} fill="none" />
+
           {rated ? (
-            <G rotation={-90} origin={`${cx}, ${cx}`}>
-              {/* soft glow: the same arc, wider and fainter, underneath */}
-              <ACircle cx={cx} cy={cx} r={R} stroke={withAlpha(accent, 0.1)} strokeWidth={STROKE + 18} fill="none" strokeLinecap="round" strokeDasharray={`${circ} ${circ}`} animatedProps={arc} />
-              <ACircle cx={cx} cy={cx} r={R} stroke={withAlpha(accent, 0.18)} strokeWidth={STROKE + 8} fill="none" strokeLinecap="round" strokeDasharray={`${circ} ${circ}`} animatedProps={arc} />
-              <ACircle cx={cx} cy={cx} r={R} stroke={accent} strokeWidth={STROKE} fill="none" strokeLinecap="round" strokeDasharray={`${circ} ${circ}`} animatedProps={arc} />
-            </G>
-          ) : null}
-          <ACircle
-            animatedProps={knob}
-            fill={rated ? c.text : c.surface2}
-            stroke={rated ? accent : c.borderStrong}
-            strokeWidth={rated ? 3 : 2}
-          />
+            <>
+              <G rotation={-90} origin={`${cx}, ${cx}`}>
+                {GLOW.map((g) => (
+                  <ACircle
+                    key={g.extra}
+                    cx={cx}
+                    cy={cx}
+                    r={R}
+                    stroke={withAlpha(accent, isDark ? g.dark : g.light)}
+                    strokeWidth={STROKE + g.extra}
+                    strokeLinecap="round"
+                    fill="none"
+                    strokeDasharray={`${circ} ${circ}`}
+                    animatedProps={glow}
+                  />
+                ))}
+              </G>
+              <GradientRing cx={cx} R={R} stroke={STROKE} ramp={ramp} />
+              <G rotation={-90} origin={`${cx}, ${cx}`}>
+                <ACircle cx={cx} cy={cx} r={R} stroke={c.surface3} strokeWidth={STROKE + 1} fill="none" animatedProps={cover} />
+              </G>
+              {/* rounded start of the arc */}
+              <Circle cx={cx} cy={cx - R} r={STROKE / 2} fill={ramp(0)} />
+              <ACircle fill="url(#dialHalo)" animatedProps={halo} />
+              <ACircle animatedProps={bead} fill={c.text} stroke={withAlpha(accent, 0.9)} strokeWidth={2} />
+              <ACircle animatedProps={dot} fill={accent} />
+            </>
+          ) : (
+            <ACircle animatedProps={bead} fill={c.surface2} stroke={c.borderStrong} strokeWidth={2} />
+          )}
         </Svg>
 
         {/* the number in the middle; touches pass through to the ring */}
