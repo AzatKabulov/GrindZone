@@ -1,5 +1,5 @@
 import { addDays, isoToKey } from '@/lib/date';
-import type { Block, Goal, Habit, Note, Task } from './data';
+import type { Block, Day, Goal, Habit, Note, Task } from './data';
 
 export function alive<T extends { deleted: boolean }>(map: Record<string, T>): T[] {
   return Object.values(map).filter((r) => !r.deleted);
@@ -201,4 +201,40 @@ export function dayRatio(d: DayTasks | undefined): number | null {
   if (!d) return null;
   const total = d.done.length + d.missed.length;
   return total ? d.done.length / total : null;
+}
+
+/* ───────────────────────────── Productivity ratings ───────────────────────────── */
+
+const stamp = (iso: string) => Date.parse(iso) || 0;
+
+/** The live rating row of every day. If two devices rated the same day, the newest edit wins. */
+function ratingRows(days: Record<string, Day>): Record<string, Day> {
+  const latest: Record<string, Day> = {};
+  for (const d of Object.values(days)) {
+    const cur = latest[d.date];
+    if (!cur || stamp(d.updated_at) > stamp(cur.updated_at)) latest[d.date] = d;
+  }
+  for (const k of Object.keys(latest)) if (latest[k].deleted) delete latest[k];
+  return latest;
+}
+
+/** How productive each rated day was, 0–100, keyed by YYYY-MM-DD. */
+export function productivityByDay(days: Record<string, Day>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, d] of Object.entries(ratingRows(days))) out[k] = Math.max(0, Math.min(100, Math.round(d.productivity)));
+  return out;
+}
+
+/** Average and best rated day of a month ('YYYY-MM'). */
+export function productivityMonth(ratings: Record<string, number>, month: string) {
+  let rated = 0;
+  let sum = 0;
+  let best: { day: string; value: number } | null = null;
+  for (const [day, value] of Object.entries(ratings)) {
+    if (!day.startsWith(month)) continue;
+    rated++;
+    sum += value;
+    if (!best || value > best.value) best = { day, value };
+  }
+  return { rated, avg: rated ? Math.round(sum / rated) : null, best };
 }

@@ -20,6 +20,14 @@ export const useSync = create<{ status: Status; lastSyncedAt: string | null; err
 );
 
 const PAGE = 1000;
+
+/**
+ * Tables added after launch. Until their migration has run on the server they're skipped instead of
+ * failing the whole sync; their rows stay local (and marked dirty) and go up as soon as the table exists.
+ */
+const OPTIONAL: TableName[] = ['days'];
+const isMissingTable = (table: TableName, error: { code?: string; message: string }) =>
+  OPTIONAL.includes(table) && (error.code === 'PGRST205' || error.code === '42P01' || /could not find the table|does not exist/i.test(error.message));
 let running = false;
 let again = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,6 +81,7 @@ async function push(userId: string) {
     for (let i = 0; i < rows.length; i += 500) {
       const chunk = rows.slice(i, i + 500);
       const { error } = await supabase.from(table).upsert(chunk, { onConflict: 'id' });
+      if (error && isMissingTable(table, error)) break;
       if (error) throw new Error(error.message);
       useData.getState().markClean(
         table,
@@ -93,6 +102,7 @@ async function pull() {
         .limit(PAGE);
       if (cursor) q = q.gt('server_updated_at', cursor);
       const { data, error } = await q;
+      if (error && isMissingTable(table, error)) break;
       if (error) throw new Error(error.message);
       if (!data?.length) break;
       useData.getState().mergeRemote(table, data);

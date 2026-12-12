@@ -6,6 +6,11 @@ import { IconBtn, Txt } from './ui';
 
 const GAP = 6;
 
+/** Gap between the cells of a month grid. */
+export const GRID_GAP = GAP;
+/** Height of the weekday-letters row above the days (letters + the space under them). */
+export const WEEKDAY_ROW = 22;
+
 /** "2026-11" → the days of that month laid out Monday-first, padded with nulls to whole weeks. */
 export function monthCells(month: string): (string | null)[] {
   const [y, m] = month.split('-').map(Number);
@@ -14,6 +19,15 @@ export function monthCells(month: string): (string | null)[] {
   const cells: (string | null)[] = [...Array(lead).fill(null), ...Array.from({ length: count }, (_, i) => dateKey(new Date(y, m - 1, i + 1)))];
   while (cells.length % 7) cells.push(null);
   return cells;
+}
+
+/** Where a day's cell sits in a month grid: top-left corner, row and column. */
+export function cellPosition(month: string, day: string, size: number) {
+  const cells = monthCells(month);
+  const i = cells.indexOf(day);
+  const col = i % 7;
+  const row = Math.floor(i / 7);
+  return { col, row, rows: cells.length / 7, x: col * (size + GAP), y: WEEKDAY_ROW + row * (size + GAP) };
 }
 
 export function shiftMonth(month: string, n: number): string {

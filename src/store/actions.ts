@@ -275,3 +275,25 @@ export function toggleBlockDone(id: string) {
     useFx.getState().cheer('BLOCK DONE');
   } else haptic.light();
 }
+
+/* ───────────────────────────── Productivity ───────────────────────────── */
+
+const liveDayRows = (date: string) =>
+  Object.values(useData.getState().days)
+    .filter((d) => d.date === date && !d.deleted)
+    .sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
+
+/** Rate a day 0–100 (one row per day; rating it again edits that row). */
+export function setProductivity(date: string, value: number) {
+  const v = Math.max(0, Math.min(100, Math.round(value)));
+  const s = useData.getState();
+  const row = liveDayRows(date)[0];
+  if (!row) s.create('days', { date, productivity: v });
+  else if (row.productivity !== v) s.patch('days', row.id, { productivity: v });
+}
+
+/** Take a day's rating back (the day goes back to "not rated"). */
+export function clearProductivity(date: string) {
+  const s = useData.getState();
+  for (const d of liveDayRows(date)) s.remove('days', d.id);
+}
