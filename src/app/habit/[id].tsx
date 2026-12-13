@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmojiButton } from '@/components/EmojiPicker';
@@ -9,12 +9,12 @@ import { FxHost } from '@/components/FxHost';
 import { MonthGrid, MonthHeader, shiftMonth, useCellSize } from '@/components/MonthCalendar';
 import { SheetHeader } from '@/components/pickers';
 import { Button, Card, Txt } from '@/components/ui';
-import { addDays, parseKey, todayKey } from '@/lib/date';
+import { addDays, parseKey, startOfWeek, todayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { toggleHabit } from '@/store/actions';
 import { useData } from '@/store/data';
 import { habitRate, habitStart } from '@/store/habitStats';
-import { habitBest, habitStreak } from '@/store/selectors';
+import { habitBest, habitStreak, isOptional } from '@/store/selectors';
 import { alpha, fonts, useTheme } from '@/theme';
 
 /** Create a habit, or see its history (tap any past day to fix it) and edit it. */
@@ -30,13 +30,21 @@ export default function HabitScreen() {
   const size = useCellSize(76);
   const [title, setTitle] = useState(habit?.title ?? '');
   const [emoji, setEmoji] = useState(habit?.emoji ?? '');
+  // Optional: left out of every percentage. For an existing habit the switch applies at once; a new one saves it with the habit.
+  const [newOptional, setNewOptional] = useState(false);
+  const optional = habit ? isOptional(habit) : newOptional;
+  const setOptional = (v: boolean) => {
+    haptic.light();
+    if (habit) patch('habits', habit.id, { optional: v });
+    else setNewOptional(v);
+  };
   const dirty = !!habit && (title.trim() !== habit.title || emoji !== habit.emoji);
   const close = () => (router.canGoBack() ? router.back() : router.replace('/habits'));
 
   const save = () => {
     if (!title.trim()) return haptic.warning();
     if (habit) patch('habits', habit.id, { title: title.trim(), emoji });
-    else create('habits', { title: title.trim(), emoji, sort_order: Date.now() });
+    else create('habits', { title: title.trim(), emoji, optional: newOptional, sort_order: Date.now() });
     haptic.medium();
     close();
   };
@@ -68,6 +76,9 @@ export default function HabitScreen() {
   const start = habit ? habitStart(habit) : today;
   const monthEnd = addDays(`${shiftMonth(month, 1)}-01`, -1);
   const monthRate = habit ? habitRate(habit, `${month}-01`, monthEnd, today) : null;
+  const monday = startOfWeek(today);
+  const weekDone = habit ? habitRate(habit, monday, addDays(monday, 6), today).done : 0;
+  const last30 = habit ? [...checks].filter((d) => d > addDays(today, -30) && d <= today).length : 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bgElevated }}>
@@ -89,11 +100,30 @@ export default function HabitScreen() {
             />
           </View>
 
+          <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View style={{ flex: 1, gap: 3 }}>
+              <Txt variant="title">Optional</Txt>
+              <Txt variant="small" color={c.textDim}>
+                Skipping days is fine (gym, say). It stays out of your percentages and has no streak to lose; doing it is a bonus.
+              </Txt>
+            </View>
+            <Switch value={optional} onValueChange={setOptional} trackColor={{ true: accent, false: c.surface3 }} thumbColor="#FFFFFF" accessibilityLabel="Optional habit" />
+          </Card>
+
           {habit ? (
             <Card style={{ gap: 16 }}>
               <View style={{ flexDirection: 'row' }}>
-                <Stat label="STREAK" value={`${habitStreak(habit, today)}D`} />
-                <Stat label="BEST" value={`${habitBest(habit)}D`} />
+                {optional ? (
+                  <>
+                    <Stat label="THIS WEEK" value={String(weekDone)} />
+                    <Stat label="LAST 30 DAYS" value={String(last30)} />
+                  </>
+                ) : (
+                  <>
+                    <Stat label="STREAK" value={`${habitStreak(habit, today)}D`} />
+                    <Stat label="BEST" value={`${habitBest(habit)}D`} />
+                  </>
+                )}
                 <Stat label="TOTAL" value={String(habit.checks?.length ?? 0)} />
               </View>
               <MonthHeader month={month} onShift={(n) => setMonth(shiftMonth(month, n))} canNext={month < today.slice(0, 7)} />
@@ -136,10 +166,16 @@ export default function HabitScreen() {
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: c.surface2 }} />
-                  <Txt variant="small" color={c.textDim}>Missed</Txt>
+                  <Txt variant="small" color={c.textDim}>{optional ? 'Skipped' : 'Missed'}</Txt>
                 </View>
                 <Txt variant="small" color={c.textFaint} style={{ flex: 1, textAlign: 'right' }}>
-                  {monthRate && monthRate.possible ? `${monthRate.done}/${monthRate.possible} days · ${Math.round((monthRate.rate ?? 0) * 100)}%` : ''}
+                  {optional
+                    ? monthRate && monthRate.done
+                      ? `${monthRate.done} ${monthRate.done === 1 ? 'day' : 'days'}`
+                      : ''
+                    : monthRate && monthRate.possible
+                      ? `${monthRate.done}/${monthRate.possible} days · ${Math.round((monthRate.rate ?? 0) * 100)}%`
+                      : ''}
                 </Txt>
               </View>
               <Txt variant="small" color={c.textFaint}>

@@ -1,11 +1,12 @@
 import { addDays, diffDays, isoToKey, startOfWeek } from '@/lib/date';
 import type { Habit } from './data';
-import { alive, habitBest, habitStreak } from './selectors';
+import { alive, habitBest, habitStreak, isOptional } from './selectors';
 
 /**
  * Habit analytics. A habit can be done once per day from the day it started (the day it was created,
  * or its first check if that's earlier). Rates = days done / days possible, never counting the future.
  * Today only counts once it's checked — the day isn't over, so an unchecked today isn't a miss yet.
+ * Optional habits are left out of every total (weekly, trend, weekday); they only have their own numbers.
  */
 
 export interface Rate {
@@ -63,24 +64,26 @@ function sumRates(list: Rate[]): Rate {
 
 export function habitsStats(habitsById: Record<string, Habit>, today: string, weeks = 12) {
   const habits = alive(habitsById).sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at));
+  /** The habits that count towards the totals. */
+  const counted = habits.filter((h) => !isOptional(h));
   const monday = startOfWeek(today);
 
   const weekly: WeekStat[] = [];
   for (let i = weeks - 1; i >= 0; i--) {
     const start = addDays(monday, -7 * i);
-    const r = sumRates(habits.map((h) => habitRate(h, start, addDays(start, 6), today)));
+    const r = sumRates(counted.map((h) => habitRate(h, start, addDays(start, 6), today)));
     weekly.push({ start, ...r });
   }
 
   const thisWeek = weekly[weekly.length - 1];
   const lastWeek = weekly[weekly.length - 2];
-  const last4 = sumRates(habits.map((h) => habitRate(h, addDays(monday, -21), today, today)));
-  const prev4 = sumRates(habits.map((h) => habitRate(h, addDays(monday, -49), addDays(monday, -22), today)));
+  const last4 = sumRates(counted.map((h) => habitRate(h, addDays(monday, -21), today, today)));
+  const prev4 = sumRates(counted.map((h) => habitRate(h, addDays(monday, -49), addDays(monday, -22), today)));
 
   // Monday … Sunday over the whole window
   const from = addDays(monday, -7 * (weeks - 1));
   const weekdays: Rate[] = Array.from({ length: 7 }, () => rate(0, 0));
-  for (const h of habits) {
+  for (const h of counted) {
     const checks = new Set(h.checks ?? []);
     const start = habitStart(h);
     const last = checks.has(today) ? today : addDays(today, -1);
@@ -102,7 +105,7 @@ export function habitsStats(habitsById: Record<string, Habit>, today: string, we
     best: habitBest(h),
   }));
 
-  return { habits, weekly, thisWeek, lastWeek, last4, prev4, weekdays, perHabit };
+  return { habits, optionalCount: habits.length - counted.length, weekly, thisWeek, lastWeek, last4, prev4, weekdays, perHabit };
 }
 
 /** Change in percentage points between two rates (null if either is missing). */

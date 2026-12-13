@@ -159,6 +159,9 @@ export function habitStreak(h: Habit, today: string): number {
   return currentStreak(new Set(h.checks ?? []), today);
 }
 
+/** Optional habits are left out of every total and percentage (and have no streak to protect). */
+export const isOptional = (h: Habit): boolean => h.optional === true;
+
 export function habitBest(h: Habit): number {
   return bestStreak(new Set(h.checks ?? []));
 }

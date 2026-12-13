@@ -24,7 +24,7 @@ import { toggleHabit } from '@/store/actions';
 import { useData, type Block, type Habit } from '@/store/data';
 import { closeSwipes, useDrag } from '@/store/drag';
 import { useFocus } from '@/store/focus';
-import { activeDays, alive, blockNow, blocksForDay, currentStreak, goalsProgress, tasksForDay } from '@/store/selectors';
+import { activeDays, alive, blockNow, blocksForDay, currentStreak, goalsProgress, isOptional, tasksForDay } from '@/store/selectors';
 import { useSettings } from '@/store/settings';
 import { useSync } from '@/store/sync';
 import { alpha, fonts, useTheme } from '@/theme';
@@ -269,10 +269,14 @@ function MiniStat({ icon, value, label, onPress }: { icon: React.ComponentProps<
 /** Today's habits as chips: tap to tick one off without leaving Today. */
 function HabitStrip({ habits, today }: { habits: Habit[]; today: string }) {
   const { c, accent, onAccent } = useTheme();
-  const doneCount = habits.filter((h) => (h.checks ?? []).includes(today)).length;
+  // Optional habits aren't part of the count; doing one shows as a bonus.
+  const isDone = (h: Habit) => (h.checks ?? []).includes(today);
+  const required = habits.filter((h) => !isOptional(h));
+  const bonus = habits.filter((h) => isOptional(h) && isDone(h)).length;
+  const count = [required.length ? `${required.filter(isDone).length}/${required.length}` : '', bonus ? `+${bonus}` : ''].filter(Boolean).join(' ');
   return (
     <View style={{ marginTop: 24 }}>
-      <Section label="HABITS" count={`${doneCount}/${habits.length}`} style={{ marginBottom: 10 }} />
+      <Section label="HABITS" count={count || undefined} style={{ marginBottom: 10 }} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 20 }} style={{ marginHorizontal: -20, paddingLeft: 20 }}>
         {habits.map((h) => {
           const on = (h.checks ?? []).includes(today);
@@ -294,6 +298,8 @@ function HabitStrip({ habits, today }: { habits: Habit[]; today: string }) {
                 backgroundColor: on ? accent : c.surface,
                 borderWidth: 1,
                 borderColor: on ? accent : c.border,
+                // Optional habits have a dashed outline until you do them.
+                borderStyle: isOptional(h) && !on ? 'dashed' : 'solid',
               }}
             >
               {h.emoji ? <Text style={{ fontSize: 18 }}>{h.emoji}</Text> : null}

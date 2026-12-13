@@ -84,6 +84,11 @@ export interface Habit extends Base {
   /** Days (YYYY-MM-DD) the habit was done. */
   checks: string[];
   sort_order: number;
+  /**
+   * Nice to do, fine to skip (gym, say). Left out of every total and percentage; doing it is a bonus.
+   * Habits saved before this existed have no value: read it with `isOptional`.
+   */
+  optional: boolean;
 }
 
 /** How a day went, in your own words: one row per rated day. */
@@ -140,7 +145,7 @@ const FIELDS: { [K in TableName]: () => Fields<K> } = {
     done_at: null,
   }),
   notes: () => ({ title: '', body: '', pinned: false }),
-  habits: () => ({ title: '', emoji: '', checks: [], sort_order: 0 }),
+  habits: () => ({ title: '', emoji: '', checks: [], sort_order: 0, optional: false }),
   days: () => ({ date: todayKey(), productivity: 0 }),
 };
 

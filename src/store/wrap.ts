@@ -2,7 +2,7 @@ import type { BlockCategory } from '@/lib/categories';
 import { addDays, isoToKey } from '@/lib/date';
 import type { Block, Goal, Habit, Note, Task } from './data';
 import { habitRate } from './habitStats';
-import { activeDays, activityByDay, alive, currentStreak, taskDays } from './selectors';
+import { activeDays, activityByDay, alive, currentStreak, isOptional, taskDays } from './selectors';
 
 /**
  * Weekly Wrap: everything about one Monday–Sunday week, plus the same numbers for the week before
@@ -20,10 +20,12 @@ export interface WeekNumbers {
   completion: number | null;
   /** Tasks finished per day, Monday first. */
   perDay: number[];
+  /** Days done / possible over the habits that count (optional ones are left out). */
   habitDone: number;
   habitPossible: number;
   habitRate: number | null;
-  habits: { id: string; title: string; emoji: string; done: number; possible: number }[];
+  /** Every habit; the three numbers above only count the ones that aren't optional. */
+  habits: { id: string; title: string; emoji: string; done: number; possible: number; optional: boolean }[];
   focusSessions: number;
   focusPerDay: number[];
   plannedMin: number;
@@ -121,10 +123,11 @@ function numbers(src: Sources, start: string, today: string, maxDays = 7): WeekN
   const habitList = alive(src.habits).sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at));
   const habits = habitList.map((h) => {
     const r = habitRate(h, start, end, today);
-    return { id: h.id, title: h.title || 'Untitled habit', emoji: h.emoji, done: r.done, possible: r.possible };
+    return { id: h.id, title: h.title || 'Untitled habit', emoji: h.emoji, done: r.done, possible: r.possible, optional: isOptional(h) };
   });
-  const habitDone = habits.reduce((a, h) => a + h.done, 0);
-  const habitPossible = habits.reduce((a, h) => a + h.possible, 0);
+  const counted = habits.filter((h) => !h.optional);
+  const habitDone = counted.reduce((a, h) => a + h.done, 0);
+  const habitPossible = counted.reduce((a, h) => a + h.possible, 0);
 
   // Focus
   const focusPerDay = Array.from({ length: 7 }, (_, i) => {
