@@ -83,7 +83,7 @@ Most productivity apps split the day across separate tools: one for to-dos, one 
 | **Task history** | A month calendar where every day is coloured by how much of that day's list got done (red → amber → light green → green) and shows done/total. Tap a day to see what you finished and what you missed. |
 | **Press and hold** | Hold a task and the row lifts. **Drag** to put it anywhere in the list (dated tasks stay within their day), or **let go** for a preview: the screen blurs and the card opens in the middle of the screen, where you can tick off or add steps, start a focus session, mark it done or delete it. |
 | **Plan** | Two views of the day. **List** (default) reads like a written plan — `10:30 – 12:30  Wake up, skincare, eat` on one line that shrinks to fit — with free time between blocks and a live "now" row; **double-tap a block to cross it off**. **Timeline** is a 24-hour grid with a "now" line. Type a block the way you'd write it (`14:00 - 15:30 Gym`) or **paste a whole day from your notes** into the same line: times are parsed in the order of your day (12-hour without am/pm works), the kind of block is guessed from the words, and a plan can run past midnight (until 06:00). Hold a block to edit, move it 30 minutes later, duplicate it to tomorrow or delete it; **copy yesterday's plan** for an empty day. |
-| **Habits** | Daily habits with a one-tap check for today, the current week from Monday to Sunday (tap any past day to fix it), the current streak, and a **month calendar** per habit where you can tap any day to fix it. |
+| **Habits** | Daily habits with a one-tap check for today, the current week from Monday to Sunday (tap any past day to fix it), the current streak, and a **month calendar** per habit where you can tap any day to fix it. **Press and hold** a card and drag it to put your habits in your own order (Today and the analytics follow the same order). |
 | **Habit analytics** | This week's and the last 4 weeks' consistency with the change vs the period before, a **12-week trend chart** (tap a week for its report: every habit × every day), your strongest and weakest day of the week, and a bar per habit with its trend. |
 | **Goals** | A title, a "why", a deadline and its own **checklist of steps** (steps are not tasks). An overall progress bar counts progress in steps across all goals. Achieving a goal triggers a full-screen celebration, and the **trophy history** lists every achieved goal with how long it took and whether it beat the deadline. |
 | **Focus** | Pomodoro with 15 / 25 / 45 / 60-minute sessions and 5 / 10 / 15-minute breaks, plus pause, reset and skip. The timer survives the app being backgrounded or the phone being locked, and **local notifications** fire when a session or break ends. It can be linked to a task. |
@@ -139,7 +139,7 @@ flowchart LR
 | `tasks` | `title`, `notes`, `emoji`, `priority` (1–3), `due_date`, `subtasks` (jsonb), `done`, `done_at`, `sort_order` |
 | `blocks` | `date`, `start_min`, `end_min` (minutes since midnight), `title`, `category`, `note` |
 | `goals` | `title`, `why`, `target_date`, `status`, `achieved_at`, `steps` (jsonb checklist) |
-| `habits` | `title`, `emoji`, `checks` (jsonb array of `YYYY-MM-DD` dates) |
+| `habits` | `title`, `emoji`, `checks` (jsonb array of `YYYY-MM-DD` dates), `sort_order` |
 | `days` | `date`, `productivity` (0–100): one row per day you rated |
 | `notes` | `title`, `body`, `pinned` |
 
@@ -150,7 +150,7 @@ Every table also has `id` (client-generated UUID), `user_id`, `created_at`, `upd
 - **Background-safe timer.** The focus timer stores an absolute `endsAt` timestamp instead of counting ticks, so it stays accurate after the app is suspended or the phone is locked. Local notifications for "focus done" and "break over" are scheduled when a session starts and cancelled when it's paused or reset.
 - **Animations without dropped frames.** Checkbox pops, progress rings, the long-press preview and celebration overlays run on the UI thread with Reanimated 4. When you tick a task, the checkbox animates first and the store update follows about 380 ms later, so rows don't disappear mid-animation.
 - **Gestures that don't fight each other.** Hold (drag or preview) and swipe (delete) are composed as competing gestures, so whichever starts first wins; a horizontal swipe fails as soon as the finger moves vertically, so scrolling stays smooth.
-- **Drag to reorder without jank.** One long-press gesture (Gesture Handler 3 + Reanimated worklets on the UI thread) either opens the preview or starts a drag. Rows are positioned from a shared order and their measured heights, so the order shown while dragging is exactly the order that gets saved and rows never jump on drop. Moving a task usually writes a single row: it takes a `sort_order` between its new neighbours.
+- **Drag to reorder without jank.** One long-press gesture (Gesture Handler 3 + Reanimated worklets on the UI thread) either opens the preview or starts a drag. Tasks and habits share the same engine (`components/reorder.tsx`). Rows are positioned from a shared order and their measured heights, so the order shown while dragging is exactly the order that gets saved and rows never jump on drop. Moving a task or habit usually writes a single row: it takes a `sort_order` between its new neighbours.
 - **Derived state, not duplicated state.** Streaks, the activity heatmap, per-day task history, habit analytics (weekly rates, weekday breakdown, trends), goal progress and the "now / next" block are pure functions over the store, so nothing can drift out of sync.
 - **A parser for plans written like notes.** `12:30 - 2:30 ERK` after `10:30 - 12:30 …` is read as 12:30–14:30, and `12:30 - 2:00 Sleep` at the end of the day as after midnight. Each time takes the earliest reading that keeps the day in order, `am`/`pm` and 24-hour times are respected, and blocks can run until 06:00 the next morning.
 - **3D charts without a chart library.** The Weekly Wrap's isometric bars and tilted donut are drawn with `react-native-svg` from first principles: prism faces with shaded sides, and elliptical arcs with front and inner walls, all animated as each slide opens.
@@ -234,7 +234,7 @@ src/
 │   ├── settings.tsx      # Profile, stats, theme, account
 │   ├── sign-in.tsx       # Auth
 │   └── _layout.tsx       # Fonts, auth guard, global hosts (rewards, preview, focus engine)
-├── components/           # UI kit, TaskRow, ReorderableTasks, Heatmap, ProgressRing, TaskPeek, pickers, Display (trimmed Bebas Neue), productivity/ (Dial, MiniRing, month calendar)…
+├── components/           # UI kit, TaskRow, HabitCard, ReorderableTasks / ReorderableHabits (on `reorder.tsx`), Heatmap, ProgressRing, TaskPeek, pickers, Display (trimmed Bebas Neue), productivity/ (Dial, MiniRing, month calendar)…
 ├── store/
 │   ├── data.ts           # Persisted local database (tables, dirty set, cursors, migrations)
 │   ├── sync.ts           # Push/pull sync engine
