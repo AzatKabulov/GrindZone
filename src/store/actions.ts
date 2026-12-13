@@ -1,6 +1,6 @@
 import { nowIso, PLAN_DAY_END, todayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
-import { uuid, useData, type Block, type GoalStep, type Subtask, type Task } from './data';
+import { uuid, useData, type Block, type GoalStep, type Habit, type Subtask, type Task } from './data';
 import { useFx } from './fx';
 import { blocksForDay, tasksForDay } from './selectors';
 
@@ -117,29 +117,35 @@ export function copyDay(from: string, to: string): number {
 }
 
 /**
- * Move a task inside a list you see on screen (`list` = that list in its current order).
- * Usually only the moved task changes: it takes a sort_order between its new neighbours.
+ * The new `sort_order` values after moving one row of a list you see on screen (`list` = that list in
+ * its current order). Usually only the moved row changes: it takes a value between its new neighbours.
  * When the neighbours share the same value, the whole list is renumbered.
  */
-export function moveTask(list: Task[], from: number, to: number) {
-  if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return;
+function reorderPatches(list: { id: string; sort_order: number }[], from: number, to: number): { id: string; sort_order: number }[] {
+  if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return [];
   const next = list.slice();
   const [moved] = next.splice(from, 1);
   next.splice(to, 0, moved);
-  const { patch } = useData.getState();
   const prev = next[to - 1]?.sort_order;
   const after = next[to + 1]?.sort_order;
   let order: number | null = null;
   if (prev === undefined && after !== undefined) order = after - 1;
   else if (after === undefined && prev !== undefined) order = prev + 1;
   else if (prev !== undefined && after !== undefined && prev < after) order = (prev + after) / 2;
-  if (order !== null && order !== prev && order !== after) {
-    patch('tasks', moved.id, { sort_order: order });
-    return;
-  }
-  next.forEach((t, i) => {
-    if (t.sort_order !== i + 1) patch('tasks', t.id, { sort_order: i + 1 });
-  });
+  if (order !== null && order !== prev && order !== after) return [{ id: moved.id, sort_order: order }];
+  return next.flatMap((t, i) => (t.sort_order !== i + 1 ? [{ id: t.id, sort_order: i + 1 }] : []));
+}
+
+/** Move a task inside the list you see on screen (see `reorderPatches`). */
+export function moveTask(list: Task[], from: number, to: number) {
+  const { patch } = useData.getState();
+  for (const p of reorderPatches(list, from, to)) patch('tasks', p.id, { sort_order: p.sort_order });
+}
+
+/** Move a habit inside the list you see on screen. The Today screen and the analytics follow the same order. */
+export function moveHabit(list: Habit[], from: number, to: number) {
+  const { patch } = useData.getState();
+  for (const p of reorderPatches(list, from, to)) patch('habits', p.id, { sort_order: p.sort_order });
 }
 
 /** Delete a task, with a toast you can tap to undo. */
