@@ -73,7 +73,7 @@ export default function WeeklyWrapScreen() {
     const p = wrap.prev;
     const list: SlideId[] = ['cover'];
     if (w.tasksTotal || w.tasksDone || p.tasksDone) list.push('tasks', 'days');
-    if (w.habits.length) list.push('habits');
+    if (w.habits.some((h) => !h.optional)) list.push('habits');
     if (w.focusSessions || p.focusSessions) list.push('focus');
     if (w.plannedMin) list.push('plan');
     list.push('momentum', 'score');
@@ -367,7 +367,10 @@ function Legend({ swatch, label }: { swatch: ReactNode; label: string }) {
 function HabitsSlide({ wrap, active }: { wrap: Wrap; active: boolean }) {
   const w = wrap.week;
   const p = useGrow(active, 1100, 450);
-  const sorted = [...w.habits].filter((h) => h.possible > 0).sort((a, b) => b.done / b.possible - a.done / a.possible);
+  // Optional habits aren't part of the percentage: they get a "bonus" line instead.
+  const counted = w.habits.filter((h) => !h.optional);
+  const bonus = w.habits.filter((h) => h.optional && h.done > 0);
+  const sorted = [...counted].filter((h) => h.possible > 0).sort((a, b) => b.done / b.possible - a.done / a.possible);
   const top = sorted[0];
   const rate = w.habitRate ?? 0;
   return (
@@ -387,7 +390,7 @@ function HabitsSlide({ wrap, active }: { wrap: Wrap; active: boolean }) {
         <Change now={w.habitRate} before={wrap.prev.habitRate} vs={wrap.prevLabel} pts />
       </Reveal>
       <Reveal active={active} delay={380} style={{ gap: 14 }}>
-        {w.habits.slice(0, 5).map((h) => (
+        {counted.slice(0, 5).map((h) => (
           <View key={h.id} style={{ gap: 7 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Text style={{ fontSize: 16, lineHeight: 20 }}>{h.emoji || '•'}</Text>
@@ -404,6 +407,12 @@ function HabitsSlide({ wrap, active }: { wrap: Wrap; active: boolean }) {
         {top && top.possible ? (
           <Body>
             Most consistent: <Text style={{ color: WHITE, fontFamily: fonts.semibold }}>{top.title}</Text> ({top.done}/{top.possible}).
+          </Body>
+        ) : null}
+        {bonus.length ? (
+          <Body>
+            Bonus, not counted:{' '}
+            <Text style={{ color: WHITE, fontFamily: fonts.semibold }}>{bonus.map((h) => `${h.emoji ? `${h.emoji} ` : ''}${h.title} ×${h.done}`).join(' · ')}</Text>
           </Body>
         ) : null}
       </Reveal>

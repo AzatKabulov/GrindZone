@@ -9,6 +9,7 @@ import { Card, Empty, Section, Txt } from '@/components/ui';
 import { addDays, dayNum, monthShort, todayKey, weekday } from '@/lib/date';
 import { useData } from '@/store/data';
 import { deltaPts, habitRate, habitStart, habitsStats, type Rate, type WeekStat } from '@/store/habitStats';
+import { isOptional } from '@/store/selectors';
 import { alpha, fonts, useTheme } from '@/theme';
 
 const WEEKS = 12;
@@ -46,9 +47,16 @@ export default function HabitStatsScreen() {
         ) : (
           <>
             {/* Headline numbers */}
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Tile label="THIS WEEK" value={pct(stats.thisWeek)} delta={deltaPts(stats.thisWeek, stats.lastWeek)} vs="vs last week" />
-              <Tile label="LAST 4 WEEKS" value={pct(stats.last4)} delta={deltaPts(stats.last4, stats.prev4)} vs="vs 4 weeks before" />
+            <View style={{ gap: 10 }}>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Tile label="THIS WEEK" value={pct(stats.thisWeek)} delta={deltaPts(stats.thisWeek, stats.lastWeek)} vs="vs last week" />
+                <Tile label="LAST 4 WEEKS" value={pct(stats.last4)} delta={deltaPts(stats.last4, stats.prev4)} vs="vs 4 weeks before" />
+              </View>
+              {stats.optionalCount ? (
+                <Txt variant="small" color={c.textFaint}>
+                  Not counting {stats.optionalCount} optional {stats.optionalCount === 1 ? 'habit' : 'habits'}: skipping those days is fine.
+                </Txt>
+              ) : null}
             </View>
 
             {/* Weekly trend */}
@@ -82,17 +90,27 @@ export default function HabitStatsScreen() {
                 Last 4 weeks · arrow = change vs the 4 weeks before
               </Txt>
               <View style={{ gap: 16 }}>
-                {stats.perHabit.map((s) => (
-                  <Pressable key={s.habit.id} onPress={() => router.push({ pathname: '/habit/[id]', params: { id: s.habit.id } })}>
-                    <HabitBar
-                      emoji={s.habit.emoji}
-                      title={s.habit.title || 'Untitled habit'}
-                      rate={s.last4}
-                      delta={deltaPts(s.last4, s.prev4)}
-                      meta={`${s.streak}-day streak · best ${s.best} · this week ${s.week.done}/${s.week.possible}`}
-                    />
-                  </Pressable>
-                ))}
+                {stats.perHabit.map((s) => {
+                  const optional = isOptional(s.habit);
+                  return (
+                    <Pressable key={s.habit.id} onPress={() => router.push({ pathname: '/habit/[id]', params: { id: s.habit.id } })}>
+                      <HabitBar
+                        emoji={s.habit.emoji}
+                        title={s.habit.title || 'Untitled habit'}
+                        rate={s.last4}
+                        // Optional habits show how many days, not a percentage: skipping isn't a miss.
+                        label={optional ? `${s.last4.done} ${s.last4.done === 1 ? 'day' : 'days'}` : undefined}
+                        optional={optional}
+                        delta={optional ? null : deltaPts(s.last4, s.prev4)}
+                        meta={
+                          optional
+                            ? `Optional · ${s.week.done} this week · ${s.prev4.done} in the 4 weeks before`
+                            : `${s.streak}-day streak · best ${s.best} · this week ${s.week.done}/${s.week.possible}`
+                        }
+                      />
+                    </Pressable>
+                  );
+                })}
               </View>
             </View>
           </>
@@ -239,15 +257,17 @@ function WeekReport({ week, prev, today }: { week: WeekStat; prev?: WeekStat; to
             const checks = new Set(h.checks ?? []);
             const start = habitStart(h);
             const r = habitRate(h, week.start, days[6], today);
+            const optional = isOptional(h);
             return (
               <View key={h.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Txt variant="small" numberOfLines={1} style={{ flex: 1, paddingRight: 8 }}>
+                <Txt variant="small" numberOfLines={1} color={optional ? c.textDim : undefined} style={{ flex: 1, paddingRight: 8 }}>
                   {h.emoji ? `${h.emoji} ` : ''}
                   {h.title || 'Untitled'}
                 </Txt>
                 {days.map((d) => {
                   const on = checks.has(d);
-                  const counts = d >= start && (d < today || (d === today && on));
+                  // A skipped optional day isn't a miss, so it never gets the stronger "missed" outline.
+                  const counts = !optional && d >= start && (d < today || (d === today && on));
                   return (
                     <View key={d} style={{ width: 24, alignItems: 'center' }}>
                       <View
@@ -264,7 +284,7 @@ function WeekReport({ week, prev, today }: { week: WeekStat; prev?: WeekStat; to
                     </View>
                   );
                 })}
-                <Text style={{ width: 40, textAlign: 'right', fontFamily: fonts.mono, fontSize: 11, color: c.textDim }}>{pct(r)}</Text>
+                <Text style={{ width: 40, textAlign: 'right', fontFamily: fonts.mono, fontSize: 11, color: c.textDim }}>{optional ? `${r.done}×` : pct(r)}</Text>
               </View>
             );
           })}
@@ -308,8 +328,35 @@ function DayChart({ days, best }: { days: Rate[]; best: number }) {
   );
 }
 
+/** "OPTIONAL" next to a habit's name. */
+function OptionalTag() {
+  const { c } = useTheme();
+  return (
+    <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: c.surface3 }}>
+      <Text style={{ fontFamily: fonts.mono, fontSize: 8.5, letterSpacing: 1, color: c.textDim }}>OPTIONAL</Text>
+    </View>
+  );
+}
+
 /** One habit as a horizontal bar (last 4 weeks), value at the tip, trend next to it. */
-function HabitBar({ emoji, title, rate, delta, meta }: { emoji: string; title: string; rate: Rate; delta: number | null; meta: string }) {
+function HabitBar({
+  emoji,
+  title,
+  rate,
+  label,
+  optional,
+  delta,
+  meta,
+}: {
+  emoji: string;
+  title: string;
+  rate: Rate;
+  /** Shown at the tip of the bar instead of the percentage. */
+  label?: string;
+  optional?: boolean;
+  delta: number | null;
+  meta: string;
+}) {
   const { c, accent } = useTheme();
   return (
     <View style={{ gap: 6 }}>
@@ -318,13 +365,16 @@ function HabitBar({ emoji, title, rate, delta, meta }: { emoji: string; title: s
         <Txt variant="title" numberOfLines={1} style={{ flex: 1 }}>
           {title}
         </Txt>
+        {optional ? <OptionalTag /> : null}
         <Delta value={delta} />
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <View style={{ flex: 1, height: 10, borderRadius: 5, backgroundColor: c.surface3, overflow: 'hidden' }}>
-          <View style={{ width: `${Math.round((rate.rate ?? 0) * 100)}%`, height: '100%', borderRadius: 5, backgroundColor: accent }} />
+          <View
+            style={{ width: `${Math.round((rate.rate ?? 0) * 100)}%`, height: '100%', borderRadius: 5, backgroundColor: optional ? alpha(accent, 0.5) : accent }}
+          />
         </View>
-        <Text style={{ width: 40, textAlign: 'right', fontFamily: fonts.semibold, fontSize: 13, color: c.text }}>{pct(rate)}</Text>
+        <Text style={{ minWidth: 40, textAlign: 'right', fontFamily: fonts.semibold, fontSize: 13, color: c.text }}>{label ?? pct(rate)}</Text>
       </View>
       <Txt variant="small" color={c.textFaint} style={{ fontSize: 12 }}>
         {meta}

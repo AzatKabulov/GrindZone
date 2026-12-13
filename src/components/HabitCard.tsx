@@ -7,8 +7,9 @@ import { addDays, startOfWeek, weekdayShort } from '@/lib/date';
 import { toggleHabit } from '@/store/actions';
 import type { Habit } from '@/store/data';
 import { justHeld } from '@/store/drag';
-import { habitStreak } from '@/store/selectors';
-import { alpha, useTheme } from '@/theme';
+import { habitRate } from '@/store/habitStats';
+import { habitStreak, isOptional } from '@/store/selectors';
+import { alpha, fonts, useTheme } from '@/theme';
 import { Press, Txt } from './ui';
 
 /**
@@ -20,10 +21,13 @@ export const HabitCard = memo(function HabitCard({ habit, today }: { habit: Habi
   const { c, accent, onAccent } = useTheme();
   const checks = new Set(habit.checks ?? []);
   const doneToday = checks.has(today);
+  const optional = isOptional(habit);
   const streak = habitStreak(habit, today);
   // This week, Monday first. Days that haven't happened yet can't be checked.
   const monday = startOfWeek(today);
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  // An optional habit has no streak to protect: it just shows how often you did it this week.
+  const thisWeek = optional ? habitRate(habit, monday, addDays(monday, 6), today).done : 0;
   const check = (day: string) => {
     if (justHeld()) return;
     toggleHabit(habit.id, day);
@@ -53,12 +57,23 @@ export const HabitCard = memo(function HabitCard({ habit, today }: { habit: Habi
           <Txt variant="title" numberOfLines={1}>
             {habit.title || 'Untitled habit'}
           </Txt>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
-            <Ionicons name="flame" size={12} color={streak ? accent : c.textFaint} />
-            <Txt variant="small" color={streak ? c.text : c.textDim}>
-              {streak ? `${streak}-day streak` : 'No streak yet'}
-            </Txt>
-          </View>
+          {optional ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
+              <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: c.surface3 }}>
+                <Text style={{ fontFamily: fonts.mono, fontSize: 8.5, letterSpacing: 1, color: c.textDim }}>OPTIONAL</Text>
+              </View>
+              <Txt variant="small" color={thisWeek ? c.text : c.textDim}>
+                {thisWeek ? `${thisWeek} this week` : 'Not this week'}
+              </Txt>
+            </View>
+          ) : (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
+              <Ionicons name="flame" size={12} color={streak ? accent : c.textFaint} />
+              <Txt variant="small" color={streak ? c.text : c.textDim}>
+                {streak ? `${streak}-day streak` : 'No streak yet'}
+              </Txt>
+            </View>
+          )}
         </View>
         <Pressable
           hitSlop={8}
