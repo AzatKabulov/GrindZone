@@ -7,7 +7,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { Display, displayWidth } from '@/components/Display';
 import { alpha as withAlpha, fonts, useTheme } from '@/theme';
-import { followDial, mixHex, pointAt, TAU, valueAtPoint, verdict } from '@/lib/dial';
+import { mixHex, pointAt, TAU, turnStart, turnTo, turnValue, valueAtPoint, verdict, type Turn } from '@/lib/dial';
 import { haptic } from '@/lib/haptics';
 import { shade } from '@/lib/productivity';
 
@@ -48,6 +48,11 @@ const GradientRing = memo(function GradientRing({ cx, R, stroke, ramp }: { cx: n
 /**
  * A round slider for "how productive was this day": grab the ring anywhere and turn it.
  *   - starts at 12 o'clock and fills clockwise, 0 → 100, with the number in the middle
+ *   - the finger can turn it from anywhere: on the ring, inside it or well outside it. Only the angle
+ *     around the centre counts, and only how much it *changes* (see `turnTo` in lib/dial), so it never
+ *     jumps: not over 12 o'clock (0 and 100 are hard stops), not through the middle, not when a second
+ *     finger touches down
+ *   - touching the ring away from the knob puts the knob there; touching at the knob picks it up where it is
  *   - the arc is a gradient in the accent colour (dim at the start, bright at the knob) with a soft
  *     glow, a bead for a knob, and ticks that light up as the arc passes them
  *   - the arc and the knob follow the finger on the UI thread; the number and the haptic ticks
@@ -84,19 +89,25 @@ export function Dial({
     return (t: number) => (t < 0.55 ? mixHex(lo, accent, t / 0.55) : mixHex(accent, hi, (t - 0.55) / 0.45));
   }, [accent, isDark]);
 
+  // Too close to the centre the angle of a finger is noise, so a turn pauses there.
+  const DEAD = R * 0.3;
+
   const p = useSharedValue(value ?? 0);
   const last = useSharedValue(Math.round(value ?? 0));
   const armed = useSharedValue(false);
+  const turn = useSharedValue<Turn>({ u: value ?? 0, a: -1 });
   const grab = useSharedValue(0);
   const [shown, setShown] = useState(Math.round(value ?? 0));
   const [touchedFor, setTouchedFor] = useState<string | null>(null);
   const rated = value !== null || touchedFor === dayKey;
   const lastHaptic = useRef(0);
 
-  // Saved rating changed (another day picked, ± buttons, sync): glide there.
+  // Saved rating changed (another day picked, ± buttons, sync): glide there. Never while a finger is
+  // turning the ring: the finger decides, and the final value is saved when it lifts.
   useEffect(() => {
+    if (armed.get()) return;
     p.set(withTiming(value ?? 0, { duration: 480, easing: Easing.out(Easing.cubic) }));
-  }, [value, dayKey, p]);
+  }, [value, dayKey, p, armed]);
 
   // Keep the number in the middle in step with the ring, whatever moved it.
   useAnimatedReaction(
@@ -123,6 +134,9 @@ export function Dial({
 
   const gesture = usePanGesture({
     minDistance: 0,
+    // One finger only. With more, iOS reports the middle of all of them and Android switches to
+    // whichever is first, either way a jump; a second finger ends the turn (and saves) instead.
+    maxPointers: 1,
     onBegin: (e) => {
       'worklet';
       const dx = e.x - cx;
@@ -132,7 +146,10 @@ export function Dial({
       armed.set(dist > R * 0.45 && dist < size / 2 + 24);
       if (!armed.get()) return;
       grab.set(withSpring(1, { damping: 14, stiffness: 320 }));
-      const v = valueAtPoint(cx, cx, e.x, e.y);
+      // Pick up the knob if the touch is on it, otherwise put the knob under the finger.
+      const t = turnStart(p.get(), valueAtPoint(cx, cx, e.x, e.y));
+      turn.set(t);
+      const v = turnValue(t);
       p.set(v);
       scheduleOnRN(setTouchedFor, dayKey);
       const iv = Math.round(v);
@@ -142,7 +159,11 @@ export function Dial({
     onUpdate: (e) => {
       'worklet';
       if (!armed.get()) return;
-      const next = followDial(p.get(), valueAtPoint(cx, cx, e.x, e.y));
+      const dx = e.x - cx;
+      const dy = e.y - cx;
+      const t = turnTo(turn.get(), valueAtPoint(cx, cx, e.x, e.y), Math.sqrt(dx * dx + dy * dy), DEAD);
+      turn.set(t);
+      const next = turnValue(t);
       p.set(next);
       const iv = Math.round(next);
       if (iv !== last.get()) {
