@@ -55,7 +55,7 @@ export default function HabitStatsScreen() {
               </View>
               {stats.optionalCount ? (
                 <Txt variant="small" color={c.textFaint}>
-                  Not counting {stats.optionalCount} optional {stats.optionalCount === 1 ? 'habit' : 'habits'}: skipping those days is fine.
+                  {stats.optionalCount} not important {stats.optionalCount === 1 ? 'habit' : 'habits'} left out
                 </Txt>
               ) : null}
             </View>
@@ -101,14 +101,13 @@ export default function HabitStatsScreen() {
                         emoji={s.habit.emoji}
                         title={s.habit.title || 'Untitled habit'}
                         rate={s.last4}
-                        // Optional habits show how many days, not a percentage: skipping isn't a miss.
+                        // "Not important" habits show how many days, not a percentage: skipping isn't a miss.
                         label={optional ? `${s.last4.done} ${s.last4.done === 1 ? 'day' : 'days'}` : undefined}
-                        optional={optional}
-                        tag={paused ? 'PAUSED' : optional ? 'OPTIONAL' : undefined}
+                        tag={paused ? 'PAUSED' : optional ? 'NOT IMPORTANT' : undefined}
                         delta={optional ? null : deltaPts(s.last4, s.prev4)}
                         meta={
                           optional
-                            ? `Optional · ${s.week.done} this week · ${s.prev4.done} in the 4 weeks before`
+                            ? `${s.week.done} this week · ${s.prev4.done} in the 4 weeks before`
                             : [
                                 paused || plan.length === EVERY_DAY.length ? '' : daysLabel(plan),
                                 `${s.streak}-day streak`,
@@ -275,7 +274,7 @@ function WeekReport({ week, prev, today }: { week: WeekStat; prev?: WeekStat; to
                 </Txt>
                 {days.map((d) => {
                   const on = checks.has(d);
-                  // A skipped optional day or a day off isn't a miss, so it never gets the stronger "missed" outline.
+                  // A skipped "not important" day or a day off isn't a miss, so it never gets the stronger "missed" outline.
                   const counts = !optional && d >= start && d < today && isScheduled(h, d);
                   return (
                     <View key={d} style={{ width: 24, alignItems: 'center' }}>
@@ -337,7 +336,7 @@ function DayChart({ days, best }: { days: Rate[]; best: number }) {
   );
 }
 
-/** "OPTIONAL" or "PAUSED" next to a habit's name. */
+/** "NOT IMPORTANT" or "PAUSED" next to a habit's name. */
 function Tag({ text }: { text: string }) {
   const { c } = useTheme();
   return (
@@ -347,13 +346,12 @@ function Tag({ text }: { text: string }) {
   );
 }
 
-/** One habit as a horizontal bar (last 4 weeks), value at the tip, trend next to it. */
+/** One habit as a horizontal bar (last 4 weeks), value at the tip, trend next to it. With a `label` it has no bar. */
 function HabitBar({
   emoji,
   title,
   rate,
   label,
-  optional,
   tag,
   delta,
   meta,
@@ -361,9 +359,8 @@ function HabitBar({
   emoji: string;
   title: string;
   rate: Rate;
-  /** Shown at the tip of the bar instead of the percentage. */
+  /** Shown instead of the bar and its percentage. */
   label?: string;
-  optional?: boolean;
   tag?: string;
   delta: number | null;
   meta: string;
@@ -378,15 +375,16 @@ function HabitBar({
         </Txt>
         {tag ? <Tag text={tag} /> : null}
         <Delta value={delta} />
+        {label ? <Text style={{ fontFamily: fonts.semibold, fontSize: 13, color: c.text }}>{label}</Text> : null}
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <View style={{ flex: 1, height: 10, borderRadius: 5, backgroundColor: c.surface3, overflow: 'hidden' }}>
-          <View
-            style={{ width: `${Math.round((rate.rate ?? 0) * 100)}%`, height: '100%', borderRadius: 5, backgroundColor: optional ? alpha(accent, 0.5) : accent }}
-          />
+      {label ? null : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ flex: 1, height: 10, borderRadius: 5, backgroundColor: c.surface3, overflow: 'hidden' }}>
+            <View style={{ width: `${Math.round((rate.rate ?? 0) * 100)}%`, height: '100%', borderRadius: 5, backgroundColor: accent }} />
+          </View>
+          <Text style={{ minWidth: 40, textAlign: 'right', fontFamily: fonts.semibold, fontSize: 13, color: c.text }}>{pct(rate)}</Text>
         </View>
-        <Text style={{ minWidth: 40, textAlign: 'right', fontFamily: fonts.semibold, fontSize: 13, color: c.text }}>{label ?? pct(rate)}</Text>
-      </View>
+      )}
       <Txt variant="small" color={c.textFaint} style={{ fontSize: 12 }}>
         {meta}
       </Txt>

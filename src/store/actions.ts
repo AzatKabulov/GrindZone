@@ -4,7 +4,7 @@ import { nowIso, PLAN_DAY_END, todayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { uuid, useData, type Block, type GoalStep, type Habit, type Subtask, type Task } from './data';
 import { useFx } from './fx';
-import { daysBeforePause, habitDay, habitStreak, isDoneOn, isOptional, planFrom } from './habits';
+import { daysBeforePause, habitDay, habitStreak, isDoneOn, isOptional, planFrom, planImportance } from './habits';
 import { alive, blocksForDay, noteEdited, tasksForDay } from './selectors';
 
 /** High-level actions that also deliver the reward: haptics, a fresh quote, celebrations. */
@@ -113,6 +113,15 @@ export function setHabitDays(habitId: string, days: number[]) {
   const h = s.habits[habitId];
   if (!h) return;
   s.patch('habits', habitId, { schedule: planFrom(h, days, todayKey()) });
+}
+
+/** Make a habit "not important" (left out of every number, fine to skip) or important again, from today on. */
+export function setHabitOptional(habitId: string, optional: boolean) {
+  const s = useData.getState();
+  const h = s.habits[habitId];
+  if (!h || isOptional(h) === optional) return;
+  s.patch('habits', habitId, { optional, schedule: planImportance(h, optional, todayKey()) });
+  haptic.light();
 }
 
 /** Take a break from a habit: it leaves your lists, nothing counts as a miss and the streak waits. */

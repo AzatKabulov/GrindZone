@@ -7,11 +7,11 @@ import { alive } from './selectors';
  *
  *   on a chosen day    → counts: done, or a miss once the day is over
  *   on a day off       → never a miss and never breaks a streak; doing it anyway still counts for you
- *   optional           → left out of every total and percentage; doing it is a bonus
+ *   not important      → (`optional`) left out of every total and percentage; doing it is a bonus
  *   paused             → every day is a day off until you resume, so the streak waits for you
  *
- * Changing the days (or pausing) only counts from that day on: the past keeps the plan it had, so old
- * days never turn into misses.
+ * Changing the days, pausing or making a habit important again only counts from that day on: the past
+ * keeps the plan it had, so old days never turn into misses.
  */
 
 /** Monday (0) … Sunday (6). */
@@ -25,7 +25,7 @@ export function habitsInOrder(habits: Record<string, Habit>): Habit[] {
   return alive(habits).sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at));
 }
 
-/** Optional habits are left out of every total and percentage (and have no streak to protect). */
+/** "Not important" habits are left out of every total and percentage (and have no streak to protect). */
 export const isOptional = (h: Habit): boolean => h.optional === true;
 
 export const isDoneOn = (h: Habit, day: string): boolean => (h.checks ?? []).includes(day);
@@ -39,18 +39,26 @@ export function habitStart(h: Habit): string {
 
 /* ───────────────────────────── Which days ───────────────────────────── */
 
-/** The weekdays the habit was on, on that day (none = paused). */
-export function planOn(h: Habit, day: string): number[] {
-  let days = EVERY_DAY;
-  for (const p of h.schedule ?? []) if (p.from <= day) days = p.days;
-  return days;
+const SINCE_START: HabitPlan = { from: '', days: EVERY_DAY };
+
+function planAt(h: Habit, day: string): HabitPlan {
+  let plan = SINCE_START;
+  for (const p of h.schedule ?? []) if (p.from <= day) plan = p;
+  return plan;
 }
 
-export const isScheduled = (h: Habit, day: string): boolean => planOn(h, day).includes(weekdayIndex(day));
+/** The weekdays the habit was on, on that day (none = paused). */
+export const planOn = (h: Habit, day: string): number[] => planAt(h, day).days;
+
+/** Did that day count? (Days from when the habit was "not important" didn't.) */
+export function isScheduled(h: Habit, day: string): boolean {
+  const plan = planAt(h, day);
+  return !plan.optional && plan.days.includes(weekdayIndex(day));
+}
 
 export const isPaused = (h: Habit, today: string): boolean => planOn(h, today).length === 0;
 
-/** Is it on your list that day? (An optional habit has no fixed days: it's there unless paused.) */
+/** Is it on your list that day? (A "not important" habit has no fixed days: it's there unless paused.) */
 export const isOnList = (h: Habit, day: string): boolean => (isOptional(h) ? !isPaused(h, day) : isScheduled(h, day));
 
 /** The days a paused habit goes back to when you resume it. */
@@ -61,16 +69,36 @@ export function daysBeforePause(h: Habit): number[] {
 
 const sameDays = (a: number[], b: number[]) => a.length === b.length && a.every((d, i) => d === b[i]);
 
+const samePlan = (a: HabitPlan, b: HabitPlan) => sameDays(a.days, b.days) && !a.optional === !b.optional;
+
+const makePlan = (from: string, days: number[], optional: boolean): HabitPlan => ({ from, days, ...(optional ? { optional } : null) });
+
+/** The habit's plans so far. One that's "not important" without a mark in its plans always was: mark them all. */
+function plansSoFar(h: Habit): HabitPlan[] {
+  const plans = h.schedule ?? [];
+  if (!isOptional(h) || plans.some((p) => p.optional)) return plans;
+  return (plans[0]?.from === '' ? plans : [SINCE_START, ...plans]).map((p) => makePlan(p.from, p.days, true));
+}
+
 /** The habit's plan after switching to `days` from today on. A habit that starts today has no past to keep. */
-export function planFrom(h: Habit, days: number[], today: string): HabitPlan[] {
-  const next = [...days].sort((a, b) => a - b);
+export function planFrom(h: Habit, days: number[], today: string, optional = isOptional(h)): HabitPlan[] {
   const startsToday = habitStart(h) >= today;
+  const next = makePlan(startsToday ? '' : today, [...days].sort((a, b) => a - b), optional);
+  const plans = plansSoFar(h);
   // Pausing keeps the plan before it, even one made today: that's what resuming goes back to.
-  if (!next.length) return [...(h.schedule ?? []), { from: startsToday ? '' : today, days: next }];
-  if (startsToday) return sameDays(next, EVERY_DAY) ? [] : [{ from: '', days: next }];
-  const past = (h.schedule ?? []).filter((p) => p.from < today);
-  const current = past[past.length - 1]?.days ?? EVERY_DAY;
-  return sameDays(next, current) ? past : [...past, { from: today, days: next }];
+  if (!next.days.length) return [...plans, next];
+  if (startsToday) return samePlan(next, SINCE_START) ? [] : [next];
+  const past = plans.filter((p) => p.from < today);
+  return samePlan(next, past[past.length - 1] ?? SINCE_START) ? past : [...past, next];
+}
+
+/** The habit's plan after making it "not important" (or important again) from today on. */
+export function planImportance(h: Habit, optional: boolean, today: string): HabitPlan[] {
+  if (!isPaused(h, today)) return planFrom(h, planOn(h, today), today, optional);
+  // Paused days never count, so the pause itself just carries the mark and keeps its date.
+  const plans = plansSoFar(h);
+  const pause = plans[plans.length - 1];
+  return [...plans.slice(0, -1), makePlan(pause.from, pause.days, optional)];
 }
 
 /** 'Every day' / 'Weekdays' / 'Mon, Wed, Fri' / 'Daily except Sun' / 'Paused' */
@@ -85,13 +113,17 @@ export function daysLabel(days: number[]): string {
 
 /* ───────────────────────────── Streaks ───────────────────────────── */
 
-/** Times done in a row. Days off don't break it, and neither does today: the day isn't over. */
+/**
+ * Times done in a row. Days off don't break it, and neither does today: the day isn't over. Days from
+ * when the habit was "not important" are skipped: they neither add to the streak nor break it.
+ */
 export function habitStreak(h: Habit, today: string): number {
   const checks = new Set(h.checks ?? []);
   if (!checks.size) return 0;
   const start = habitStart(h);
   let n = 0;
   for (let d = today; d >= start; d = addDays(d, -1)) {
+    if (planAt(h, d).optional) continue;
     if (checks.has(d)) n++;
     else if (d !== today && isScheduled(h, d)) break;
   }
@@ -104,6 +136,7 @@ export function habitBest(h: Habit): number {
   let best = 0;
   let run = 0;
   for (let d = sorted[0]; d && d <= sorted[sorted.length - 1]; d = addDays(d, 1)) {
+    if (planAt(h, d).optional) continue;
     if (checks.has(d)) best = Math.max(best, ++run);
     else if (isScheduled(h, d)) run = 0;
   }

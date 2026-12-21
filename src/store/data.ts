@@ -88,6 +88,8 @@ export interface HabitPlan {
   /** First day (YYYY-MM-DD) this plan applies to; '' = since the start. */
   from: string;
   days: number[];
+  /** The habit was "not important" during this plan, so none of its days can turn into misses. */
+  optional?: true;
 }
 
 export interface Habit extends Base {
@@ -96,9 +98,7 @@ export interface Habit extends Base {
   /** Days (YYYY-MM-DD) the habit was done. */
   checks: string[];
   sort_order: number;
-  /**
-   * Nice to do, fine to skip (gym, say). Left out of every total and percentage; doing it is a bonus.
-   */
+  /** "Not important": fine to skip. Left out of every total and percentage; doing it is a bonus. */
   optional: boolean;
   /** Which days it's on, oldest plan first (empty = every day). See store/habits.ts. */
   schedule: HabitPlan[];
