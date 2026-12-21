@@ -7,7 +7,8 @@ import { Platform } from 'react-native';
  */
 
 let ready = false;
-let ids: string[] = [];
+/** Goes up on every cancel, so a schedule that's still waiting (for permission, say) knows it's outdated. */
+let generation = 0;
 
 function setup() {
   if (ready || Platform.OS === 'web') return;
@@ -34,28 +35,31 @@ async function allowed(): Promise<boolean> {
   }
 }
 
+/** Cancels every alert, including ones scheduled before the app was last closed. */
 export async function cancelFocusAlerts() {
   if (Platform.OS === 'web') return;
-  const old = ids;
-  ids = [];
-  await Promise.all(old.map((id) => Notifications.cancelScheduledNotificationAsync(id).catch(() => {})));
+  generation++;
+  await Notifications.cancelAllScheduledNotificationsAsync().catch(() => {});
 }
 
-/** Schedule "focus done" at `focusEnd` and "break over" at `breakEnd` (epoch ms; either may be null). */
+/** Schedule the timer's alerts (epoch ms), replacing any earlier ones. */
 export async function scheduleFocusAlerts(alerts: { at: number; title: string; body: string }[]) {
   if (Platform.OS === 'web') return;
   setup();
-  await cancelFocusAlerts();
+  const cancelled = cancelFocusAlerts();
+  const mine = generation;
+  await cancelled;
   if (!(await allowed())) return;
-  const now = Date.now();
   for (const a of alerts) {
-    if (a.at <= now + 1000) continue;
+    if (mine !== generation) return;
+    if (a.at <= Date.now() + 1000) continue;
     try {
       const id = await Notifications.scheduleNotificationAsync({
         content: { title: a.title, body: a.body, sound: true },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(a.at) },
       });
-      ids.push(id);
+      // Paused while this one was being scheduled: the cancel came too early to catch it.
+      if (mine !== generation) await Notifications.cancelScheduledNotificationAsync(id);
     } catch {
       // Notifications are a bonus; the in-app timer still works without them.
     }

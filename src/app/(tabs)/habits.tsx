@@ -5,7 +5,8 @@ import { ScrollView } from 'react-native';
 import { HeaderBar } from '@/components/HeaderBar';
 import { ReorderableHabits } from '@/components/ReorderableHabits';
 import { Empty, IconBtn, Screen, ScreenTitle, TAB_BAR_SPACE } from '@/components/ui';
-import { addDays, startOfWeek, todayKey } from '@/lib/date';
+import { addDays, startOfWeek } from '@/lib/date';
+import { useToday } from '@/lib/useToday';
 import { useData, type Habit } from '@/store/data';
 import { useDrag } from '@/store/drag';
 import { habitRate } from '@/store/habitStats';
@@ -17,7 +18,7 @@ const byOrder = (a: Habit, b: Habit) => a.sort_order - b.sort_order || a.created
 export default function HabitsScreen() {
   const habits = useData((s) => s.habits);
   const dragging = useDrag((s) => s.dragging);
-  const today = todayKey();
+  const today = useToday();
   // The habits in your own order, and how this week is going. Optional habits are left out of the
   // numbers: doing one is a bonus, skipping one is fine.
   const { list, required, doneToday, bonus, wDone, wPossible } = useMemo(() => {

@@ -8,7 +8,8 @@ import { SwipeToDelete } from '@/components/SwipeToDelete';
 import { TaskRow } from '@/components/TaskRow';
 import { HeaderBar } from '@/components/HeaderBar';
 import { IconBtn, Screen, ScreenTitle, Section, TAB_BAR_SPACE, Txt } from '@/components/ui';
-import { isoToKey, todayKey } from '@/lib/date';
+import { isoToKey } from '@/lib/date';
+import { useToday } from '@/lib/useToday';
 import { useData, type Task } from '@/store/data';
 import { closeSwipes, useDrag } from '@/store/drag';
 import { alive, sortTasks, sortTasksByDue, tasksForDay } from '@/store/selectors';
@@ -23,7 +24,7 @@ export default function TasksScreen() {
   const create = useData((s) => s.create);
   const [showDone, setShowDone] = useState(false);
   const dragging = useDrag((s) => s.dragging);
-  const today = todayKey();
+  const today = useToday();
 
   const { sections, done, todayRatio, todayDone, todayTotal } = useMemo(() => {
     const list = alive(tasks);

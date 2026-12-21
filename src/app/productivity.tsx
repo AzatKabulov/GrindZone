@@ -9,8 +9,9 @@ import { Dial } from '@/components/productivity/Dial';
 import { DayStrip } from '@/components/productivity/DayStrip';
 import { SheetHeader } from '@/components/pickers';
 import { Button, Card, IconBtn, Press, Txt } from '@/components/ui';
-import { addDays, dayNum, diffDays, monthShort, todayKey, weekday } from '@/lib/date';
+import { addDays, dayNum, diffDays, monthShort, weekday } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
+import { useToday } from '@/lib/useToday';
 import { clearProductivity, setProductivity } from '@/store/actions';
 import { useData } from '@/store/data';
 import { useFocus } from '@/store/focus';
@@ -26,7 +27,7 @@ export default function ProductivityScreen() {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const params = useLocalSearchParams<{ date?: string }>();
-  const today = todayKey();
+  const today = useToday();
   const [day, setDay] = useState(() => (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) && params.date <= today ? params.date : today));
 
   const days = useData((s) => s.days);

@@ -5,7 +5,8 @@ import { ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { Empty, IconBtn, Press, Screen, ScreenTitle, Section, Txt } from '@/components/ui';
-import { fmtClock, isoToKey, relativeLabel, todayKey } from '@/lib/date';
+import { fmtClock, isoToKey, relativeLabel } from '@/lib/date';
+import { useToday } from '@/lib/useToday';
 import { useData, type Note } from '@/store/data';
 import { alive } from '@/store/selectors';
 import { alpha, fonts, useTheme } from '@/theme';
@@ -125,7 +126,7 @@ function List({ notes }: { notes: Note[] }) {
 
 function NoteCard({ note, index }: { note: Note; index: number }) {
   const { c, accent } = useTheme();
-  const today = todayKey();
+  const today = useToday();
   const day = isoToKey(note.updated_at) ?? today;
   const when = day === today ? fmtClock(note.updated_at) : relativeLabel(day, today);
   return (

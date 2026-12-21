@@ -6,7 +6,7 @@ import { Text, View } from 'react-native';
 import { Display } from '@/components/Display';
 import { MiniRing } from '@/components/productivity/MiniRing';
 import { Press } from '@/components/ui';
-import { todayKey } from '@/lib/date';
+import { useToday } from '@/lib/useToday';
 import { useData } from '@/store/data';
 import { productivityByDay } from '@/store/selectors';
 import { alpha, fonts, useTheme } from '@/theme';
@@ -18,7 +18,7 @@ import { alpha, fonts, useTheme } from '@/theme';
 export function ProductivityTile() {
   const { c, accent } = useTheme();
   const days = useData((s) => s.days);
-  const today = todayKey();
+  const today = useToday();
   const value = useMemo(() => productivityByDay(days)[today] ?? null, [days, today]);
   return (
     <Press

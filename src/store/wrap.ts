@@ -27,6 +27,7 @@ export interface WeekNumbers {
   /** Every habit; the three numbers above only count the ones that aren't optional. */
   habits: { id: string; title: string; emoji: string; done: number; possible: number; optional: boolean }[];
   focusSessions: number;
+  focusMin: number;
   focusPerDay: number[];
   plannedMin: number;
   plannedByCat: { cat: BlockCategory; min: number }[];
@@ -57,6 +58,8 @@ interface Sources {
   goals: Record<string, Goal>;
   notes: Record<string, Note>;
   focus: Record<string, number>;
+  /** Focus minutes per day. */
+  focusMinutes: Record<string, number>;
 }
 
 /** A single number for the week: task completion 35%, habits 35%, active days 20%, focus 10%. */
@@ -173,6 +176,7 @@ function numbers(src: Sources, start: string, today: string, maxDays = 7): WeekN
     habitRate: habitPossible ? habitDone / habitPossible : null,
     habits,
     focusSessions: focusPerDay.reduce((a, b) => a + b, 0),
+    focusMin: days.reduce((a, d) => a + (src.focusMinutes[d] ?? 0), 0),
     focusPerDay,
     plannedMin,
     plannedByCat,

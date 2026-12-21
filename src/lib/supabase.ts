@@ -17,14 +17,24 @@ const SUPABASE_KEY =
 
 const isServer = Platform.OS === 'web' && typeof window === 'undefined';
 
+/** Where the login is kept on the device (the library's own default name, spelled out so auth.ts can read it). */
+export const AUTH_STORAGE_KEY = `sb-${new URL(SUPABASE_URL).hostname.split('.')[0]}-auth-token`;
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: {
+    storageKey: AUTH_STORAGE_KEY,
     storage: isServer ? undefined : AsyncStorage,
     autoRefreshToken: true,
     persistSession: !isServer,
     detectSessionInUrl: false,
   },
 });
+
+/** A throwaway client that keeps nothing on the device: resetting a password must not touch the current login. */
+export const temporaryClient = () =>
+  createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: { storageKey: 'gz-password-reset', persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
 
 // Only refresh the session while the app is in the foreground.
 if (Platform.OS !== 'web') {

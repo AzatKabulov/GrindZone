@@ -10,9 +10,10 @@ import { Display } from '@/components/Display';
 import { ProgressRing } from '@/components/ProgressRing';
 import { CountUp, Donut3D, IsoBars, Meter, Reveal, useGrow } from '@/components/wrap/charts';
 import { BLOCK_CATEGORIES } from '@/lib/categories';
-import { addDays, dayNum, diffDays, fmtDuration, monthShort, startOfWeek, todayKey } from '@/lib/date';
+import { addDays, dayNum, diffDays, fmtDuration, monthShort, startOfWeek } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { progressColor } from '@/lib/productivity';
+import { useToday } from '@/lib/useToday';
 import { useData } from '@/store/data';
 import { useFocus } from '@/store/focus';
 import { changePct, scoreTitle, weeklyWrap, type WeekNumbers, type Wrap } from '@/store/wrap';
@@ -56,16 +57,16 @@ export default function WeeklyWrapScreen() {
   const goals = useData((s) => s.goals);
   const notes = useData((s) => s.notes);
   const focus = useFocus((s) => s.history);
-  const focusMin = useFocus((s) => s.focusMin);
-  const today = todayKey();
+  const focusMinutes = useFocus((s) => s.minutes);
+  const today = useToday();
   const thisMonday = startOfWeek(today);
   // Early in the week, last week's story is the complete one.
   const [offset, setOffset] = useState(() => (diffDays(thisMonday, today) <= 2 ? -1 : 0));
   const weekStart = addDays(thisMonday, offset * 7);
 
   const wrap = useMemo(
-    () => weeklyWrap({ tasks, habits, blocks, goals, notes, focus }, weekStart, today),
-    [tasks, habits, blocks, goals, notes, focus, weekStart, today],
+    () => weeklyWrap({ tasks, habits, blocks, goals, notes, focus, focusMinutes }, weekStart, today),
+    [tasks, habits, blocks, goals, notes, focus, focusMinutes, weekStart, today],
   );
 
   const slides = useMemo(() => {
@@ -122,7 +123,7 @@ export default function WeeklyWrapScreen() {
               <Pressable style={{ flex: 7 }} onPress={() => go(i + 1)} accessibilityLabel="Next" />
             </View>
             <View pointerEvents="box-none" style={{ flex: 1, paddingTop: insets.top + 84, paddingBottom: insets.bottom + 28, paddingHorizontal: 24 }}>
-              <SlideBody id={id} wrap={wrap} active={i === index} width={width - 48} focusMin={focusMin} accent={accent} offset={offset} onPickWeek={pickWeek} />
+              <SlideBody id={id} wrap={wrap} active={i === index} width={width - 48} accent={accent} offset={offset} onPickWeek={pickWeek} />
             </View>
           </View>
         ))}
@@ -153,7 +154,6 @@ function SlideBody(props: {
   wrap: Wrap;
   active: boolean;
   width: number;
-  focusMin: number;
   accent: string;
   offset: number;
   onPickWeek: (o: number) => void;
@@ -420,10 +420,9 @@ function HabitsSlide({ wrap, active }: { wrap: Wrap; active: boolean }) {
   );
 }
 
-function FocusSlide({ wrap, active, width, focusMin }: { wrap: Wrap; active: boolean; width: number; focusMin: number }) {
+function FocusSlide({ wrap, active, width }: { wrap: Wrap; active: boolean; width: number }) {
   const w = wrap.week;
   const p = useGrow(active, 1200, 350);
-  const minutes = w.focusSessions * focusMin;
   return (
     <View style={slideStyle} pointerEvents="box-none">
       <Reveal active={active}>
@@ -433,7 +432,7 @@ function FocusSlide({ wrap, active, width, focusMin }: { wrap: Wrap; active: boo
         <CountUp to={w.focusSessions} active={active} size={150} />
         <Display size={44} fit={width}>{`FOCUS ${w.focusSessions === 1 ? 'SESSION' : 'SESSIONS'}`}</Display>
         <View style={{ height: 4 }} />
-        <Body>≈ {fmtDuration(minutes).toLowerCase()} of locked-in time.</Body>
+        <Body>≈ {fmtDuration(w.focusMin).toLowerCase()} of locked-in time.</Body>
       </Reveal>
       <Reveal active={active} delay={250}>
         <Change now={w.focusSessions} before={wrap.prev.focusSessions} vs={wrap.prevLabel} />
@@ -537,7 +536,7 @@ function Tile({ icon, value, label }: { icon: 'flame' | 'calendar' | 'footsteps'
   );
 }
 
-function ScoreSlide({ wrap, active, width, focusMin }: { wrap: Wrap; active: boolean; width: number; focusMin: number }) {
+function ScoreSlide({ wrap, active, width }: { wrap: Wrap; active: boolean; width: number }) {
   const w = wrap.week;
   const pv = wrap.prev;
   const { title, line } = scoreTitle(w.score);
@@ -556,7 +555,7 @@ function ScoreSlide({ wrap, active, width, focusMin }: { wrap: Wrap; active: boo
       before: pct(pv.habitRate),
       diff: w.habitRate !== null && pv.habitRate !== null ? Math.round((w.habitRate - pv.habitRate) * 100) : null,
     },
-    { label: 'Focus', now: fmtDuration(w.focusSessions * focusMin).toLowerCase(), before: fmtDuration(pv.focusSessions * focusMin).toLowerCase(), diff: w.focusSessions - pv.focusSessions },
+    { label: 'Focus', now: fmtDuration(w.focusMin).toLowerCase(), before: fmtDuration(pv.focusMin).toLowerCase(), diff: w.focusSessions - pv.focusSessions },
     { label: 'Planned', now: fmtDuration(w.plannedMin).toLowerCase(), before: fmtDuration(pv.plannedMin).toLowerCase(), diff: w.plannedMin - pv.plannedMin },
     { label: 'Active days', now: String(w.activeDays), before: String(pv.activeDays), diff: w.activeDays - pv.activeDays },
     { label: 'Goal steps', now: String(w.stepsDone), before: String(pv.stepsDone), diff: w.stepsDone - pv.stepsDone },

@@ -7,9 +7,10 @@ import { Display } from '@/components/Display';
 import { cellPosition, GRID_GAP, MonthGrid, MonthHeader, shiftMonth, useCellSize } from '@/components/MonthCalendar';
 import { MiniRing } from '@/components/productivity/MiniRing';
 import { Card, Press, Section, Txt } from '@/components/ui';
-import { dayNum, monthShort, todayKey, weekday } from '@/lib/date';
+import { dayNum, monthShort, weekday } from '@/lib/date';
 import { verdict } from '@/lib/dial';
 import { haptic } from '@/lib/haptics';
+import { useToday } from '@/lib/useToday';
 import { useData } from '@/store/data';
 import { productivityByDay, productivityMonth } from '@/store/selectors';
 import { alpha, fonts, useTheme } from '@/theme';
@@ -27,8 +28,11 @@ export function ProductivityMonth() {
   const { c, accent } = useTheme();
   const days = useData((s) => s.days);
   const ratings = useMemo(() => productivityByDay(days), [days]);
-  const today = todayKey();
-  const [month, setMonth] = useState(today.slice(0, 7));
+  const today = useToday();
+  // null = this month, whichever that is by now
+  const [picked, setPicked] = useState<string | null>(null);
+  const thisMonth = today.slice(0, 7);
+  const month = picked ?? thisMonth;
   const [open, setOpen] = useState<string | null>(null);
   // Inside the screen padding (20 + 20) and the card padding (16 + 16) and border (1 + 1).
   const size = useCellSize(40 + 34);
@@ -54,7 +58,8 @@ export function ProductivityMonth() {
   };
   const shift = (n: number) => {
     setOpen(null);
-    setMonth((m) => shiftMonth(m, n));
+    const next = shiftMonth(month, n);
+    setPicked(next === thisMonth ? null : next);
   };
 
   const at = open && open.startsWith(month) ? cellPosition(month, open, size) : null;
@@ -63,7 +68,7 @@ export function ProductivityMonth() {
     <View style={{ marginTop: 24 }}>
       <Section label="PRODUCTIVITY" action={ratings[today] === undefined ? 'RATE TODAY' : 'OPEN'} onAction={() => edit(today)} style={{ marginBottom: 10 }} />
       <Card style={{ gap: 12 }}>
-        <MonthHeader month={month} onShift={shift} canNext={month < today.slice(0, 7)} />
+        <MonthHeader month={month} onShift={shift} canNext={month < thisMonth} />
         <View style={{ alignSelf: 'center', width: gridW }}>
           <MonthGrid
             month={month}

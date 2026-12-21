@@ -9,8 +9,10 @@ import { FxHost } from '@/components/FxHost';
 import { MonthGrid, MonthHeader, shiftMonth, useCellSize } from '@/components/MonthCalendar';
 import { SheetHeader } from '@/components/pickers';
 import { Button, Card, Txt } from '@/components/ui';
-import { addDays, parseKey, startOfWeek, todayKey } from '@/lib/date';
+import { addDays, parseKey, startOfWeek } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
+import { useDiscardGuard } from '@/lib/useDiscardGuard';
+import { useToday } from '@/lib/useToday';
 import { toggleHabit } from '@/store/actions';
 import { useData } from '@/store/data';
 import { habitRate, habitStart } from '@/store/habitStats';
@@ -26,7 +28,8 @@ export default function HabitScreen() {
   const { c, accent, onAccent } = useTheme();
   const insets = useSafeAreaInsets();
 
-  const [month, setMonth] = useState(() => todayKey().slice(0, 7));
+  const today = useToday();
+  const [month, setMonth] = useState(today.slice(0, 7));
   const size = useCellSize(76);
   const [title, setTitle] = useState(habit?.title ?? '');
   const [emoji, setEmoji] = useState(habit?.emoji ?? '');
@@ -39,6 +42,7 @@ export default function HabitScreen() {
     else setNewOptional(v);
   };
   const dirty = !!habit && (title.trim() !== habit.title || emoji !== habit.emoji);
+  const leave = useDiscardGuard(isNew ? !!(title.trim() || emoji) : dirty);
   const close = () => (router.canGoBack() ? router.back() : router.replace('/habits'));
 
   const save = () => {
@@ -46,6 +50,7 @@ export default function HabitScreen() {
     if (habit) patch('habits', habit.id, { title: title.trim(), emoji });
     else create('habits', { title: title.trim(), emoji, optional: newOptional, sort_order: Date.now() });
     haptic.medium();
+    leave();
     close();
   };
 
@@ -54,6 +59,7 @@ export default function HabitScreen() {
     const run = () => {
       remove('habits', habit.id);
       haptic.warning();
+      leave();
       close();
     };
     if (Platform.OS === 'web') return run();
@@ -71,7 +77,6 @@ export default function HabitScreen() {
     );
   }
 
-  const today = todayKey();
   const checks = new Set(habit?.checks ?? []);
   const start = habit ? habitStart(habit) : today;
   const monthEnd = addDays(`${shiftMonth(month, 1)}-01`, -1);

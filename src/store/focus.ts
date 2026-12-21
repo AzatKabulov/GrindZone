@@ -1,11 +1,11 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
-import { todayKey } from '@/lib/date';
+import { dateKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { cancelFocusAlerts, scheduleFocusAlerts } from '@/lib/notify';
 import { useFx } from './fx';
+import { safeStorage } from './storage';
 
 /**
  * Pomodoro timer. Time is tracked as an end timestamp, so it keeps counting while the app is in
@@ -28,6 +28,8 @@ interface FocusState {
   taskId: string | null;
   /** Focus sessions finished per day (YYYY-MM-DD). */
   history: Record<string, number>;
+  /** Minutes of those sessions per day, at the length they had when you did them. */
+  minutes: Record<string, number>;
 
   setLengths: (p: { focusMin?: number; breakMin?: number }) => void;
   setTask: (taskId: string | null) => void;
@@ -36,6 +38,8 @@ interface FocusState {
   reset: () => void;
   skip: () => void;
   tick: () => void;
+  /** Forget everything (when the account is deleted). */
+  clearHistory: () => void;
 }
 
 const mins = (m: number) => m * 60_000;
@@ -54,6 +58,8 @@ function alertsFor(s: FocusState, endsAt: number) {
   return [{ at: endsAt, title: 'Break over', body: 'Ready for the next round?' }];
 }
 
+const disk = safeStorage('gz-focus');
+
 export const useFocus = create<FocusState>()(
   persist(
     (set, get) => ({
@@ -66,6 +72,7 @@ export const useFocus = create<FocusState>()(
       round: 0,
       taskId: null,
       history: {},
+      minutes: {},
 
       setLengths: ({ focusMin, breakMin }) => {
         const s = get();
@@ -80,6 +87,11 @@ export const useFocus = create<FocusState>()(
       },
 
       setTask: (taskId) => set({ taskId }),
+
+      clearHistory: () => {
+        set({ phase: 'focus', running: false, endsAt: null, remainingMs: mins(get().focusMin), round: 0, taskId: null, history: {}, minutes: {} });
+        void cancelFocusAlerts();
+      },
 
       start: () => {
         const s = get();
@@ -118,13 +130,15 @@ export const useFocus = create<FocusState>()(
         const now = Date.now();
         if (s.phase === 'focus') {
           // Focus finished: count it and roll straight into the break (which may already be over).
-          const day = todayKey();
+          // It belongs to the day it ended, which may be long before the app was opened again.
+          const day = dateKey(new Date(s.endsAt));
           const breakEnd = s.endsAt + mins(s.breakMin);
           const history = { ...s.history, [day]: (s.history[day] ?? 0) + 1 };
+          const minutes = { ...s.minutes, [day]: (s.minutes[day] ?? 0) + s.focusMin };
           if (now < breakEnd) {
-            set({ phase: 'break', running: true, endsAt: breakEnd, remainingMs: mins(s.breakMin), round: s.round + 1, history });
+            set({ phase: 'break', running: true, endsAt: breakEnd, remainingMs: mins(s.breakMin), round: s.round + 1, history, minutes });
           } else {
-            set({ phase: 'focus', running: false, endsAt: null, remainingMs: mins(s.focusMin), round: s.round + 1, history });
+            set({ phase: 'focus', running: false, endsAt: null, remainingMs: mins(s.focusMin), round: s.round + 1, history, minutes });
           }
           haptic.celebrate();
           useFx.getState().cheer(`FOCUS SESSION ${s.round + 1} DONE · BREAK TIME`);
@@ -137,8 +151,19 @@ export const useFocus = create<FocusState>()(
     }),
     {
       name: 'gz-focus',
-      storage: createJSONStorage(() => AsyncStorage),
-      partialize: ({ setLengths, setTask, start, pause, reset, skip, tick, ...rest }) => rest,
+      version: 1,
+      // v1: minutes per day added. Older days only have a count, so they keep the current length.
+      migrate: (persisted) => {
+        const st = (persisted ?? {}) as Partial<FocusState>;
+        const len = st.focusMin ?? 25;
+        const minutes = Object.fromEntries(Object.entries(st.history ?? {}).map(([d, n]) => [d, n * len]));
+        return { ...st, minutes } as FocusState;
+      },
+      storage: createJSONStorage(() => disk.storage),
+      partialize: ({ setLengths, setTask, start, pause, reset, skip, tick, clearHistory, ...rest }) => rest,
+      onRehydrateStorage: () => (_state, error) => {
+        disk.settle(error);
+      },
     },
   ),
 );

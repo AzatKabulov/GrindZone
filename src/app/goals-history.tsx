@@ -6,7 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SheetHeader } from '@/components/pickers';
 import { Card, Empty, Press, Txt } from '@/components/ui';
-import { dayNum, diffDays, isoToKey, monthShort, todayKey } from '@/lib/date';
+import { dayNum, diffDays, isoToKey, monthShort } from '@/lib/date';
+import { useToday } from '@/lib/useToday';
 import { useData, type Goal } from '@/store/data';
 import { alive } from '@/store/selectors';
 import { alpha, useTheme } from '@/theme';
@@ -16,7 +17,7 @@ export default function GoalsHistoryScreen() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const goals = useData((s) => s.goals);
-  const today = todayKey();
+  const today = useToday();
 
   const { list, thisYear, avgDays, onTime, withDeadline } = useMemo(() => {
     const list = alive(goals)
