@@ -76,6 +76,18 @@ export interface Note extends Base {
   title: string;
   body: string;
   pinned: boolean;
+  /**
+   * When the text last changed (`created_at` = when it was written, `updated_at` = any change, pinning
+   * included). Older notes have none: read it with `noteEdited`.
+   */
+  edited_at: string | null;
+}
+
+/** From a day on, the weekdays a habit is on (0 = Monday … 6 = Sunday; none = paused). */
+export interface HabitPlan {
+  /** First day (YYYY-MM-DD) this plan applies to; '' = since the start. */
+  from: string;
+  days: number[];
 }
 
 export interface Habit extends Base {
@@ -88,6 +100,8 @@ export interface Habit extends Base {
    * Nice to do, fine to skip (gym, say). Left out of every total and percentage; doing it is a bonus.
    */
   optional: boolean;
+  /** Which days it's on, oldest plan first (empty = every day). See store/habits.ts. */
+  schedule: HabitPlan[];
 }
 
 /** How a day went, in your own words: one row per rated day. */
@@ -143,8 +157,8 @@ const FIELDS: { [K in TableName]: () => Fields<K> } = {
     done: false,
     done_at: null,
   }),
-  notes: () => ({ title: '', body: '', pinned: false }),
-  habits: () => ({ title: '', emoji: '', checks: [], sort_order: 0, optional: false }),
+  notes: () => ({ title: '', body: '', pinned: false, edited_at: null }),
+  habits: () => ({ title: '', emoji: '', checks: [], sort_order: 0, optional: false, schedule: [] }),
   days: () => ({ date: todayKey(), productivity: 0 }),
 };
 
@@ -178,8 +192,8 @@ interface DataState extends TablesState {
   mergeRemote: (table: TableName, rows: Record<string, unknown>[]) => void;
   markClean: (table: TableName, items: { id: string; updated_at: string }[]) => void;
   setCursor: (table: TableName, cursor: string) => void;
-  /** Habits the server accepted: remember that version and mark them clean. */
-  habitsPushed: (items: { id: string; updated_at: string; checks: string[]; rev: string }[]) => void;
+  /** Habits the server accepted: remember that version and mark them clean (not if columns were left out: `partial`). */
+  habitsPushed: (items: { id: string; updated_at: string; checks: string[]; rev: string }[], partial: boolean) => void;
   /** Habits the server turned out not to have: send them as new next time. */
   forgetHabitBase: (ids: string[]) => void;
   /** Wipe local data and attach the store to another owner. */
@@ -200,17 +214,25 @@ function normTs(v: unknown): string | null {
   return `${m[1]}T${m[2]}${frac}${tz}`;
 }
 
-const TS_FIELDS = new Set(['created_at', 'updated_at', 'done_at', 'achieved_at']);
+const TS_FIELDS = new Set(['created_at', 'updated_at', 'done_at', 'achieved_at', 'edited_at']);
 
-/** Keep only known columns, normalise timestamps. */
-function fromRemote<K extends TableName>(table: K, row: Record<string, unknown>): RowMap[K] {
+/**
+ * Keep only known columns, normalise timestamps. A column the server doesn't have yet (its migration
+ * hasn't run) keeps the value from this device; `complete` says whether every column was there.
+ */
+function fromRemote<K extends TableName>(table: K, row: Record<string, unknown>, local?: RowMap[K]) {
   const out: Record<string, unknown> = { id: row.id, deleted: !!row.deleted };
+  const here = (local ?? {}) as Record<string, unknown>;
   const keys = [...Object.keys(FIELDS[table]()), 'created_at', 'updated_at'];
+  let complete = true;
   for (const k of keys) {
-    if (!(k in row)) continue;
-    out[k] = TS_FIELDS.has(k) ? normTs(row[k]) : row[k];
+    if (k in row) out[k] = TS_FIELDS.has(k) ? normTs(row[k]) : row[k];
+    else {
+      complete = false;
+      if (here[k] !== undefined) out[k] = here[k];
+    }
   }
-  return { ...FIELDS[table](), ...out } as unknown as RowMap[K];
+  return { row: { ...FIELDS[table](), ...out } as unknown as RowMap[K], complete };
 }
 
 /**
@@ -340,10 +362,11 @@ export const useData = create<DataState>()(
           const next = { ...s[table] } as Record<string, RowMap[TableName]>;
           const dirty = { ...s.dirty };
           const habitBase = table === 'habits' ? { ...s.habitBase } : s.habitBase;
+          let cleaned = false;
           for (const raw of rows) {
-            const remote = fromRemote(table, raw);
+            const local = next[String(raw.id)];
+            const { row: remote, complete } = fromRemote(table, raw, local);
             const key = `${table}:${remote.id}`;
-            const local = next[remote.id];
             if (table === 'habits') {
               const r = remote as Habit;
               const base = habitBase[r.id];
@@ -351,15 +374,23 @@ export const useData = create<DataState>()(
               if (local && dirty[key]) {
                 const merged = mergeHabit(local as Habit, r, base);
                 next[r.id] = merged.row;
-                if (!merged.dirty) delete dirty[key];
+                if (!merged.dirty && complete) {
+                  delete dirty[key];
+                  cleaned = true;
+                }
                 continue;
               }
             }
             if (local && dirty[key] && ms(local.updated_at) > ms(remote.updated_at)) continue;
             next[remote.id] = remote;
-            delete dirty[key];
+            // Columns the server can't store yet still have to go up later, so the row stays dirty.
+            if (complete && dirty[key]) {
+              delete dirty[key];
+              cleaned = true;
+            }
           }
-          return { [table]: next, dirty, habitBase } as Partial<DataState>;
+          // Same `dirty` object when nothing changed: a new one would schedule another sync (see startSync).
+          return { [table]: next, habitBase, ...(cleaned ? { dirty } : null) } as Partial<DataState>;
         });
       },
 
@@ -375,13 +406,13 @@ export const useData = create<DataState>()(
 
       setCursor: (table, cursor) => set((s) => ({ cursors: { ...s.cursors, [table]: cursor } })),
 
-      habitsPushed: (items) =>
+      habitsPushed: (items, partial) =>
         set((s) => {
-          const dirty = { ...s.dirty };
+          const dirty = partial ? s.dirty : { ...s.dirty };
           const habitBase = { ...s.habitBase };
           for (const { id, updated_at, checks, rev } of items) {
             habitBase[id] = { checks, rev };
-            if (s.habits[id]?.updated_at === updated_at) delete dirty[`habits:${id}`];
+            if (!partial && s.habits[id]?.updated_at === updated_at) delete dirty[`habits:${id}`];
           }
           return { dirty, habitBase };
         }),
@@ -404,11 +435,12 @@ export const useData = create<DataState>()(
     }),
     {
       name: 'gz-data',
-      version: 5,
+      version: 6,
       // v2: tasks gained `emoji` and `subtasks`; habits table added.
       // v3: goals gained `steps` (moving old goal-linked tasks into them happens in moveGoalTasksToSteps).
       // v4: days table added (productivity rating per day).
-      // v5: every row gets the fields it's missing (habits made before `optional` existed were rejected by
+      // v5: habits gained `schedule` (which days), notes gained `edited_at`.
+      // v6: every row gets the fields it's missing (habits made before `optional` existed were rejected by
       // the server); habitBase added. Habits are pulled once more to learn their server version.
       migrate: (persisted, version) => {
         const st = (persisted ?? {}) as Partial<DataState>;
@@ -417,7 +449,7 @@ export const useData = create<DataState>()(
           for (const [id, row] of Object.entries(st[t] ?? {})) tables[t][id] = { ...FIELDS[t](), ...row };
         }
         const next = { ...st, ...(tables as TablesState), habitBase: st.habitBase ?? {} };
-        if (version < 5) {
+        if (version < 6) {
           next.cursors = { ...st.cursors };
           delete next.cursors.habits;
           for (const h of Object.values(next.habits)) {

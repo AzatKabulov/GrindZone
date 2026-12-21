@@ -35,6 +35,9 @@ export function blocksForDay(blocks: Record<string, Block>, day: string): Block[
     .sort((a, b) => a.start_min - b.start_min || a.end_min - b.end_min);
 }
 
+/** When a note's text last changed. (Pinning a note isn't an edit; older notes only have `updated_at`.) */
+export const noteEdited = (n: Note): string => n.edited_at ?? n.updated_at;
+
 export interface ActivitySources {
   tasks: Record<string, Task>;
   blocks: Record<string, Block>;
@@ -59,7 +62,7 @@ export function activityByDay(src: ActivitySources): Record<string, number> {
     if (t.done) add(isoToKey(t.done_at));
   }
   for (const b of alive(src.blocks)) add(isoToKey(b.created_at));
-  for (const n of alive(src.notes)) if (n.title.trim() || n.body.trim()) add(isoToKey(n.updated_at));
+  for (const n of alive(src.notes)) if (n.title.trim() || n.body.trim()) add(isoToKey(noteEdited(n)));
   for (const h of alive(src.habits)) for (const d of h.checks ?? []) add(d);
   for (const g of Object.values(src.goals)) {
     if (g.status === 'achieved') add(isoToKey(g.achieved_at));
@@ -152,18 +155,6 @@ export function blockNow(list: Block[], nowMin: number) {
   const current = list.find((b) => b.start_min <= nowMin && nowMin < b.end_min) ?? null;
   const upcoming = list.filter((b) => b.start_min > nowMin);
   return { current, upcoming };
-}
-
-/** Streak for one habit. Today unchecked doesn't break it — the day isn't over. */
-export function habitStreak(h: Habit, today: string): number {
-  return currentStreak(new Set(h.checks ?? []), today);
-}
-
-/** Optional habits are left out of every total and percentage (and have no streak to protect). */
-export const isOptional = (h: Habit): boolean => h.optional === true;
-
-export function habitBest(h: Habit): number {
-  return bestStreak(new Set(h.checks ?? []));
 }
 
 export function subtaskProgress(t: Task) {

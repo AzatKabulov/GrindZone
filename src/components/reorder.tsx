@@ -26,7 +26,7 @@ import { closeSwipes, markHeld, setDragging } from '@/store/drag';
  *
  *   press and hold   → the row lifts
  *     · drag         → move it; the others slide out of the way
- *     · let go       → `onHold` (tasks open a quick preview; habits just settle back)
+ *     · let go       → `onHold` (tasks open a quick preview, habits their menu)
  *
  * Rows are absolutely positioned from a shared `order` (ids) and their measured heights, so a
  * drop never makes rows jump: the order shown while dragging is the order that gets saved.

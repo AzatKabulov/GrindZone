@@ -84,11 +84,14 @@ export function niceLabel(key: string, today = todayKey()): string {
     .replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
 }
 
+/** 0 = Monday … 6 = Sunday. */
+export function weekdayIndex(key: string): number {
+  return (parseKey(key).getDay() + 6) % 7;
+}
+
 /** Monday-based start of week. */
 export function startOfWeek(key: string): string {
-  const d = parseKey(key);
-  const dow = (d.getDay() + 6) % 7;
-  return addDays(key, -dow);
+  return addDays(key, -weekdayIndex(key));
 }
 
 export function minutesNow(): number {
@@ -119,6 +122,19 @@ export function fmtDuration(min: number): string {
 export function fmtClock(iso: string): string {
   const d = new Date(iso);
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** 'TODAY · 14:30' / 'SUN 13 DEC · 09:05' / 'TUE 9 DEC 2025 · 18:20' (the year only when it isn't this one). */
+export function stampLabel(iso: string, today = todayKey()): string {
+  const key = dateKey(new Date(iso));
+  const showYear = key.slice(0, 4) !== today.slice(0, 4) && Math.abs(diffDays(today, key)) > 1;
+  return `${relativeLabel(key, today)}${showYear ? ` ${key.slice(0, 4)}` : ''} · ${fmtClock(iso)}`;
+}
+
+/** 'MON 21 DEC 2026 · 14:30': always the full date. */
+export function fullStamp(iso: string): string {
+  const key = dateKey(new Date(iso));
+  return `${weekdayShort(key)} ${dayNum(key)} ${monthShort(key)} ${key.slice(0, 4)} · ${fmtClock(iso)}`;
 }
 
 export function nowIso(): string {

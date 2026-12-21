@@ -97,6 +97,33 @@ describe('habit ticks from two phones', () => {
     expect(app.unsyncedCount()).toBe(0);
   });
 
+  test('are merged on a phone coming from the version before (saved data v5)', async () => {
+    const { server, userId } = setUp();
+    const row = habitRow(userId, ['2026-12-17', '2026-12-18'], { schedule: [] });
+    server.write('habits', row);
+    const { user_id, ...mine } = row;
+    saveData({ ownerId: userId, habits: { [row.id]: mine }, cursors: { habits: server.rows('habits')[0].server_updated_at } }, 5);
+    const app = await launch();
+    app.toggleHabit(row.id, '2026-12-17');
+    server.write('habits', { ...row, checks: ['2026-12-17', '2026-12-18', '2026-12-20'], updated_at: old(-60_000) });
+    await app.syncNow();
+    expect(server.rows('habits')[0].checks).toEqual(['2026-12-18', '2026-12-20']);
+    expect(app.unsyncedCount()).toBe(0);
+  });
+
+  test('pausing on this phone keeps a tick made on the other', async () => {
+    const { server } = setUp();
+    const app = await launch();
+    const h = app.useData.getState().create('habits', { title: 'Train' });
+    await app.syncNow();
+    server.write('habits', { ...server.rows('habits')[0], checks: ['2026-12-20'], updated_at: new Date().toISOString() });
+    await sleep(5);
+    app.pauseHabit(h.id);
+    await app.syncNow();
+    expect(server.rows('habits')[0]).toMatchObject({ checks: ['2026-12-20'], schedule: [{ from: '', days: [] }] });
+    expect(app.unsyncedCount()).toBe(0);
+  });
+
   test('survive the other phone saving at the very same moment', async () => {
     const { server } = setUp();
     const app = await launch();
@@ -131,6 +158,35 @@ describe('habit ticks from two phones', () => {
     expect(server.rows('habits')[0].checks).toEqual(['2026-12-19', '2026-12-20']);
     expect(app.unsyncedCount()).toBe(0);
   });
+});
+
+test('new columns the server does not have yet: the rest syncs, and they follow later', async () => {
+  const { server } = setUp();
+  server.missing = new Set(['habits.schedule', 'notes.edited_at']);
+  const app = await launch();
+  const h = app.useData.getState().create('habits', { title: 'Train', schedule: [{ from: '', days: [0, 2] }] });
+  const n = app.useData.getState().create('notes', { title: 'Note', edited_at: '2026-12-01T10:00:00.000Z' });
+  await app.syncNow();
+  server.write('habits', { ...server.rows('habits')[0], checks: ['2026-12-20'], updated_at: new Date().toISOString() });
+  app.toggleHabit(h.id, '2026-12-19');
+  await app.syncNow();
+  expect(server.rows('habits')[0].checks).toEqual(['2026-12-19', '2026-12-20']);
+  expect(server.rows('notes')).toMatchObject([{ title: 'Note' }]);
+  expect(app.useSync.getState().status).toBe('idle');
+  expect(app.useData.getState().habits[h.id].schedule).toEqual([{ from: '', days: [0, 2] }]);
+  expect(app.useData.getState().notes[n.id].edited_at).toBe('2026-12-01T10:00:00.000Z');
+
+  // Waiting for the migration must not turn into syncing non-stop.
+  await sleep(1500);
+  server.log.length = 0;
+  await sleep(3000);
+  expect(server.log).toEqual([]);
+
+  server.missing.clear();
+  await app.syncNow();
+  expect(server.rows('habits')[0].schedule).toEqual([{ from: '', days: [0, 2] }]);
+  expect(server.rows('notes')[0].edited_at).toBe('2026-12-01T10:00:00.000Z');
+  expect(app.unsyncedCount()).toBe(0);
 });
 
 test('mergeChecks: keeps ticks from both sides, drops only what one side unticked', async () => {

@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -6,6 +5,7 @@ import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withTi
 
 import { useMenu, type Menu } from '@/store/menu';
 import { fonts, useTheme } from '@/theme';
+import { Glyph } from './Glyph';
 import { Txt } from './ui';
 
 /** Mount once at the root. Renders whatever menu `useMenu` holds. */
@@ -55,11 +55,11 @@ function MenuView({ menu }: { menu: Menu }) {
             }}
           >
             {menu.kicker ? <Txt variant="label">{menu.kicker}</Txt> : null}
-            <Txt variant="title" style={{ fontSize: 20, lineHeight: 26 }}>
+            <Txt variant="title" numberOfLines={3} style={{ fontSize: 20, lineHeight: 26 }}>
               {menu.title}
             </Txt>
             {menu.subtitle ? (
-              <Txt variant="small" color={c.textDim}>
+              <Txt variant="small" color={c.textDim} numberOfLines={4}>
                 {menu.subtitle}
               </Txt>
             ) : null}
@@ -80,7 +80,7 @@ function MenuView({ menu }: { menu: Menu }) {
                 })}
               >
                 <Text style={{ flex: 1, fontFamily: fonts.medium, fontSize: 16, color: a.danger ? c.danger : c.text }}>{a.label}</Text>
-                <Ionicons name={a.icon} size={19} color={a.danger ? c.danger : c.text} />
+                <Glyph name={a.icon} size={19} color={a.danger ? c.danger : c.text} />
               </Pressable>
             ))}
           </View>

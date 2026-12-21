@@ -1,8 +1,9 @@
 import type { BlockCategory } from '@/lib/categories';
 import { addDays, isoToKey } from '@/lib/date';
 import type { Block, Goal, Habit, Note, Task } from './data';
+import { habitsInOrder, isOptional } from './habits';
 import { habitRate } from './habitStats';
-import { activeDays, activityByDay, alive, currentStreak, isOptional, taskDays } from './selectors';
+import { activeDays, activityByDay, alive, currentStreak, taskDays } from './selectors';
 
 /**
  * Weekly Wrap: everything about one Monday–Sunday week, plus the same numbers for the week before
@@ -123,8 +124,7 @@ function numbers(src: Sources, start: string, today: string, maxDays = 7): WeekN
   }
 
   // Habits
-  const habitList = alive(src.habits).sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at));
-  const habits = habitList.map((h) => {
+  const habits = habitsInOrder(src.habits).map((h) => {
     const r = habitRate(h, start, end, today);
     return { id: h.id, title: h.title || 'Untitled habit', emoji: h.emoji, done: r.done, possible: r.possible, optional: isOptional(h) };
   });

@@ -20,6 +20,8 @@ export class FakeServer {
   tables: Record<string, Map<string, Row>> = Object.fromEntries(Object.keys(REQUIRED).map((t) => [t, new Map()]));
   log: string[] = [];
   offline = false;
+  /** Columns whose migration hasn't run on this server yet, as `table.column`. */
+  missing = new Set<string>();
   /** Runs before a request is answered (to act as "another phone" at a bad moment). */
   before: ((request: string) => void) | null = null;
   private clock = Date.now() * 1000;
@@ -78,12 +80,16 @@ export class FakeServer {
 
     if (method === 'GET') {
       const found = mine.filter(matches).sort((a, b) => (a.server_updated_at < b.server_updated_at ? -1 : 1));
-      return json(200, found.slice(0, Number(url.searchParams.get('limit') ?? 1000)));
+      const visible = found.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !this.missing.has(`${table}.${k}`))));
+      return json(200, visible.slice(0, Number(url.searchParams.get('limit') ?? 1000)));
     }
 
     const body = JSON.parse(String(init.body));
     if (String(init.body).includes('\\u0000')) return json(400, { code: '22P05', message: 'unsupported Unicode escape sequence' });
     if (!uid) return json(401, { code: '42501', message: 'new row violates row-level security policy' });
+
+    const unknown = Object.keys(Array.isArray(body) ? body[0] : body).find((c) => this.missing.has(`${table}.${c}`));
+    if (unknown) return json(400, { code: 'PGRST204', message: `Could not find the '${unknown}' column of '${table}' in the schema cache` });
 
     if (method === 'PATCH') {
       const hit = mine.filter(matches).filter((r) => this.write(table, { ...body, id: r.id }));

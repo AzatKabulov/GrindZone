@@ -38,6 +38,25 @@ interface ApiError {
 const isMissingTable = (table: TableName, error: ApiError) =>
   OPTIONAL.includes(table) && (error.code === 'PGRST205' || error.code === '42P01' || /could not find the table/i.test(error.message));
 
+/**
+ * Columns added after launch, same idea: until their migration has run, rows go up without them. Those
+ * rows stay dirty (and `mergeRemote` keeps this device's value), so the columns follow once they exist.
+ */
+const NEW_COLUMNS: Partial<Record<TableName, string[]>> = { habits: ['schedule'], notes: ['edited_at'] };
+const missingColumn = (table: TableName, error: ApiError | null) =>
+  error?.code === 'PGRST204' ? NEW_COLUMNS[table]?.find((col) => error.message.includes(`'${col}'`)) : undefined;
+
+/** Send rows, leaving out new columns the server doesn't have yet (`partial` = some were left out). */
+async function withoutMissing<B extends object, T extends { error: ApiError | null }>(table: TableName, rows: B[], send: (body: B[]) => PromiseLike<T>): Promise<T & { partial: boolean }> {
+  let body = rows;
+  for (;;) {
+    const res = await send(body);
+    const missing = missingColumn(table, res.error);
+    if (!missing || body.every((r) => !(missing in r))) return { ...res, partial: body !== rows };
+    body = body.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== missing)) as B);
+  }
+}
+
 /** Network down, server trouble, too many requests or a login that ran out: nothing wrong with the rows, try later. */
 const isTemporary = (status: number) => status === 0 || status === 401 || status === 408 || status === 429 || status >= 500;
 
@@ -211,15 +230,14 @@ async function push(userId: string, r: Run) {
     const rows: Row[] = ids.map((id) => s[table][id]).filter(Boolean);
     for (const chunk of chunks(rows)) {
       const ok = await sendRows(table, chunk, r, async (part) => {
-        const res = await supabase
-          .from(table)
-          .upsert(part.map((x) => ({ ...x, user_id: userId })), { onConflict: 'id' })
-          .select('id');
+        const res = await withoutMissing(table, part.map((x) => ({ ...x, user_id: userId })), (body) =>
+          supabase.from(table).upsert(body, { onConflict: 'id' }).select('id'),
+        );
         r.check();
         if (!res.error) {
           // Rows that don't come back were older than the server's version: fetch that one.
-          if (res.data.length < part.length) r.stale = true;
-          useData.getState().markClean(table, part);
+          if ((res.data?.length ?? 0) < part.length) r.stale = true;
+          if (!res.partial) useData.getState().markClean(table, part);
         }
         return res;
       });
@@ -238,10 +256,11 @@ async function pushHabits(ids: string[], userId: string, r: Run) {
   for (let attempt = 0; attempt < 4 && todo.length; attempt++) {
     const { habits, habitBase } = useData.getState();
     const conflicts: string[] = [];
-    const accept = (sent: Habit[], got: { id: string; server_updated_at: string }[]) => {
+    const accept = (sent: Habit[], got: { id: string; server_updated_at: string }[], partial: boolean) => {
       const revs = new Map(got.map((x) => [x.id, x.server_updated_at]));
       useData.getState().habitsPushed(
         sent.flatMap((h) => (revs.has(h.id) ? [{ id: h.id, updated_at: h.updated_at, checks: h.checks ?? [], rev: String(revs.get(h.id)) }] : [])),
+        partial,
       );
       for (const h of sent) if (!revs.has(h.id)) conflicts.push(h.id);
     };
@@ -250,12 +269,11 @@ async function pushHabits(ids: string[], userId: string, r: Run) {
     const fresh = rows.filter((h) => !habitBase[h.id]);
     for (const chunk of chunks(fresh)) {
       const ok = await sendRows('habits', chunk, r, async (part) => {
-        const res = await supabase
-          .from('habits')
-          .upsert(part.map((x) => ({ ...x, user_id: userId })), { onConflict: 'id', ignoreDuplicates: true })
-          .select('id,server_updated_at');
+        const res = await withoutMissing('habits', part.map((x) => ({ ...x, user_id: userId })), (body) =>
+          supabase.from('habits').upsert(body, { onConflict: 'id', ignoreDuplicates: true }).select('id,server_updated_at'),
+        );
         r.check();
-        if (!res.error) accept(part, res.data);
+        if (!res.error) accept(part, res.data ?? [], res.partial);
         return res;
       });
       if (!ok) return;
@@ -268,9 +286,11 @@ async function pushHabits(ids: string[], userId: string, r: Run) {
       }
       const ok = await sendRows('habits', [habit], r, async ([h]) => {
         const { id, ...fields } = h;
-        const res = await supabase.from('habits').update(fields).eq('id', id).eq('server_updated_at', rev).select('id,server_updated_at');
+        const res = await withoutMissing('habits', [fields], ([body]) =>
+          supabase.from('habits').update(body).eq('id', id).eq('server_updated_at', rev).select('id,server_updated_at'),
+        );
         r.check();
-        if (!res.error) accept([h], res.data);
+        if (!res.error) accept([h], res.data ?? [], res.partial);
         return res;
       });
       if (!ok) return;
