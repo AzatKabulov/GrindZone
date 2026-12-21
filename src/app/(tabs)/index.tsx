@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PulseDot } from '@/components/bits';
 import { FocusPill } from '@/components/FocusEngine';
+import { openHabitMenu } from '@/components/habitMenu';
 import { DoneToggle, QuickAdd } from '@/components/ListBits';
 import { ProductivityMonth } from '@/components/productivity/MonthCard';
 import { ProductivityTile } from '@/components/productivity/Tile';
@@ -24,7 +25,8 @@ import { toggleHabit } from '@/store/actions';
 import { useData, type Block, type Habit } from '@/store/data';
 import { closeSwipes, useDrag } from '@/store/drag';
 import { useFocus } from '@/store/focus';
-import { activeDays, alive, blockNow, blocksForDay, currentStreak, goalsProgress, isOptional, tasksForDay } from '@/store/selectors';
+import { habitDay, habitsInOrder, isDoneOn, isOnList, isOptional } from '@/store/habits';
+import { activeDays, blockNow, blocksForDay, currentStreak, goalsProgress, tasksForDay } from '@/store/selectors';
 import { useSettings } from '@/store/settings';
 import { useSync } from '@/store/sync';
 import { alpha, fonts, useTheme } from '@/theme';
@@ -67,7 +69,8 @@ export default function TodayScreen() {
       ].filter((b) => !b.done),
       streak: currentStreak(activeDays(tasks, goals, habits, focusHistory), today),
       goalsPct: goalsProgress(goals),
-      habitList: alive(habits).sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at)),
+      // Days off and paused habits stay out of the way (unless you did one anyway).
+      habitList: habitsInOrder(habits).filter((h) => isOnList(h, today) || isDoneOn(h, today)),
     };
   }, [tasks, blocks, goals, habits, focusHistory, today]);
 
@@ -266,26 +269,27 @@ function MiniStat({ icon, value, label, onPress }: { icon: React.ComponentProps<
   );
 }
 
-/** Today's habits as chips: tap to tick one off without leaving Today. */
+/** Today's habits as chips: tap to tick one off without leaving Today, hold for its menu. */
 function HabitStrip({ habits, today }: { habits: Habit[]; today: string }) {
   const { c, accent, onAccent } = useTheme();
   // Optional habits aren't part of the count; doing one shows as a bonus.
-  const isDone = (h: Habit) => (h.checks ?? []).includes(today);
-  const required = habits.filter((h) => !isOptional(h));
-  const bonus = habits.filter((h) => isOptional(h) && isDone(h)).length;
-  const count = [required.length ? `${required.filter(isDone).length}/${required.length}` : '', bonus ? `+${bonus}` : ''].filter(Boolean).join(' ');
+  const { due, done, bonus } = habitDay(habits, today);
+  const count = [due ? `${done}/${due}` : '', bonus ? `+${bonus}` : ''].filter(Boolean).join(' ');
   return (
     <View style={{ marginTop: 24 }}>
       <Section label="HABITS" count={count || undefined} style={{ marginBottom: 10 }} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 20 }} style={{ marginHorizontal: -20, paddingLeft: 20 }}>
         {habits.map((h) => {
-          const on = (h.checks ?? []).includes(today);
+          const on = isDoneOn(h, today);
           return (
             <Press
               key={h.id}
               scaleTo={0.94}
               onPress={() => toggleHabit(h.id, today)}
-              onLongPress={() => router.push({ pathname: '/habit/[id]', params: { id: h.id } })}
+              onLongPress={() => {
+                haptic.medium();
+                openHabitMenu(h);
+              }}
               accessibilityLabel={`${h.title}: ${on ? 'done today' : 'not done yet'}`}
               style={{
                 flexDirection: 'row',

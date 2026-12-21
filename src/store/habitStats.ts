@@ -1,10 +1,11 @@
-import { addDays, diffDays, isoToKey, startOfWeek } from '@/lib/date';
+import { addDays, startOfWeek, weekdayIndex } from '@/lib/date';
 import type { Habit } from './data';
-import { alive, habitBest, habitStreak, isOptional } from './selectors';
+import { habitBest, habitsInOrder, habitStart, habitStreak, isOptional, isScheduled } from './habits';
 
 /**
- * Habit analytics. A habit can be done once per day from the day it started (the day it was created,
- * or its first check if that's earlier). Rates = days done / days possible, never counting the future.
+ * Habit analytics. Rates = days done / days possible, from the day a habit started, never counting the
+ * future. A day is possible when the habit was on that day (see store/habits.ts), or when you did it
+ * anyway on a day off, so extra days can only help.
  * Today only counts once it's checked — the day isn't over, so an unchecked today isn't a miss yet.
  * Optional habits are left out of every total (weekly, trend, weekday); they only have their own numbers.
  */
@@ -32,27 +33,30 @@ export interface HabitStat {
 
 const rate = (done: number, possible: number): Rate => ({ done, possible, rate: possible ? done / possible : null });
 
-export function habitStart(h: Habit): string {
-  const created = isoToKey(h.created_at) ?? '9999-12-31';
-  const first = [...(h.checks ?? [])].sort()[0];
-  return first && first < created ? first : created;
+/** Calls `fn` for every day between from and to (inclusive) that counts for this habit. */
+function eachCountedDay(h: Habit, from: string, to: string, today: string, fn: (day: string, done: boolean) => void) {
+  const checks = new Set(h.checks ?? []);
+  const start = habitStart(h);
+  const last = to < today ? to : today;
+  for (let d = from > start ? from : start; d <= last; d = addDays(d, 1)) {
+    const done = checks.has(d);
+    if (done || (d < today && isScheduled(h, d))) fn(d, done);
+  }
 }
 
 /** Days done / possible for one habit between from and to (inclusive), capped at today. */
 export function habitRate(h: Habit, from: string, to: string, today: string): Rate {
-  const start = habitStart(h);
-  const doneToday = (h.checks ?? []).includes(today);
-  const last = doneToday ? today : addDays(today, -1);
-  const a = from > start ? from : start;
-  const b = to < last ? to : last;
-  if (a > b) return rate(0, 0);
-  const possible = diffDays(a, b) + 1;
   let done = 0;
-  for (const d of h.checks ?? []) if (d >= a && d <= b) done++;
-  return rate(Math.min(done, possible), possible);
+  let possible = 0;
+  eachCountedDay(h, from, to, today, (_day, on) => {
+    possible++;
+    if (on) done++;
+  });
+  return rate(done, possible);
 }
 
-function sumRates(list: Rate[]): Rate {
+/** Several habits (or weeks) added up. */
+export function sumRates(list: Rate[]): Rate {
   let done = 0;
   let possible = 0;
   for (const r of list) {
@@ -63,7 +67,7 @@ function sumRates(list: Rate[]): Rate {
 }
 
 export function habitsStats(habitsById: Record<string, Habit>, today: string, weeks = 12) {
-  const habits = alive(habitsById).sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at));
+  const habits = habitsInOrder(habitsById);
   /** The habits that count towards the totals. */
   const counted = habits.filter((h) => !isOptional(h));
   const monday = startOfWeek(today);
@@ -84,15 +88,11 @@ export function habitsStats(habitsById: Record<string, Habit>, today: string, we
   const from = addDays(monday, -7 * (weeks - 1));
   const weekdays: Rate[] = Array.from({ length: 7 }, () => rate(0, 0));
   for (const h of counted) {
-    const checks = new Set(h.checks ?? []);
-    const start = habitStart(h);
-    const last = checks.has(today) ? today : addDays(today, -1);
-    for (let d = from > start ? from : start; d <= last; d = addDays(d, 1)) {
-      const i = diffDays(startOfWeek(d), d);
-      const w = weekdays[i];
+    eachCountedDay(h, from, today, today, (d, on) => {
+      const w = weekdays[weekdayIndex(d)];
       w.possible++;
-      if (checks.has(d)) w.done++;
-    }
+      if (on) w.done++;
+    });
   }
   for (const w of weekdays) w.rate = w.possible ? w.done / w.possible : null;
 

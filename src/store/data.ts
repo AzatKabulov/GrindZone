@@ -76,6 +76,18 @@ export interface Note extends Base {
   title: string;
   body: string;
   pinned: boolean;
+  /**
+   * When the text last changed (`created_at` = when it was written, `updated_at` = any change, pinning
+   * included). Older notes have none: read it with `noteEdited`.
+   */
+  edited_at: string | null;
+}
+
+/** From a day on, the weekdays a habit is on (0 = Monday … 6 = Sunday; none = paused). */
+export interface HabitPlan {
+  /** First day (YYYY-MM-DD) this plan applies to; '' = since the start. */
+  from: string;
+  days: number[];
 }
 
 export interface Habit extends Base {
@@ -89,6 +101,8 @@ export interface Habit extends Base {
    * Habits saved before this existed have no value: read it with `isOptional`.
    */
   optional: boolean;
+  /** Which days it's on, oldest plan first (empty = every day). See store/habits.ts. */
+  schedule: HabitPlan[];
 }
 
 /** How a day went, in your own words: one row per rated day. */
@@ -144,8 +158,8 @@ const FIELDS: { [K in TableName]: () => Fields<K> } = {
     done: false,
     done_at: null,
   }),
-  notes: () => ({ title: '', body: '', pinned: false }),
-  habits: () => ({ title: '', emoji: '', checks: [], sort_order: 0, optional: false }),
+  notes: () => ({ title: '', body: '', pinned: false, edited_at: null }),
+  habits: () => ({ title: '', emoji: '', checks: [], sort_order: 0, optional: false, schedule: [] }),
   days: () => ({ date: todayKey(), productivity: 0 }),
 };
 
@@ -188,17 +202,25 @@ function normTs(v: unknown): string | null {
   return `${m[1]}T${m[2]}${frac}${tz}`;
 }
 
-const TS_FIELDS = new Set(['created_at', 'updated_at', 'done_at', 'achieved_at']);
+const TS_FIELDS = new Set(['created_at', 'updated_at', 'done_at', 'achieved_at', 'edited_at']);
 
-/** Keep only known columns, normalise timestamps. */
-function fromRemote<K extends TableName>(table: K, row: Record<string, unknown>): RowMap[K] {
+/**
+ * Keep only known columns, normalise timestamps. A column the server doesn't have yet (its migration
+ * hasn't run) keeps the value from this device; `complete` says whether every column was there.
+ */
+function fromRemote<K extends TableName>(table: K, row: Record<string, unknown>, local?: RowMap[K]) {
   const out: Record<string, unknown> = { id: row.id, deleted: !!row.deleted };
+  const here = (local ?? {}) as Record<string, unknown>;
   const keys = [...Object.keys(FIELDS[table]()), 'created_at', 'updated_at'];
+  let complete = true;
   for (const k of keys) {
-    if (!(k in row)) continue;
-    out[k] = TS_FIELDS.has(k) ? normTs(row[k]) : row[k];
+    if (k in row) out[k] = TS_FIELDS.has(k) ? normTs(row[k]) : row[k];
+    else {
+      complete = false;
+      if (here[k] !== undefined) out[k] = here[k];
+    }
   }
-  return { ...FIELDS[table](), ...out } as unknown as RowMap[K];
+  return { row: { ...FIELDS[table](), ...out } as unknown as RowMap[K], complete };
 }
 
 const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0);
@@ -296,15 +318,21 @@ export const useData = create<DataState>()(
         set((s) => {
           const next = { ...s[table] } as Record<string, RowMap[TableName]>;
           const dirty = { ...s.dirty };
+          let cleaned = false;
           for (const raw of rows) {
-            const remote = fromRemote(table, raw);
+            const local = next[String(raw.id)];
+            const { row: remote, complete } = fromRemote(table, raw, local);
             const key = `${table}:${remote.id}`;
-            const local = next[remote.id];
             if (local && dirty[key] && ms(local.updated_at) > ms(remote.updated_at)) continue;
             next[remote.id] = remote;
-            delete dirty[key];
+            // Columns the server can't store yet still have to go up later, so the row stays dirty.
+            if (complete && dirty[key]) {
+              delete dirty[key];
+              cleaned = true;
+            }
           }
-          return { [table]: next, dirty } as Partial<DataState>;
+          // Same `dirty` object when nothing changed: a new one would schedule another sync (see startSync).
+          return { [table]: next, ...(cleaned ? { dirty } : null) } as Partial<DataState>;
         });
       },
 
@@ -331,17 +359,22 @@ export const useData = create<DataState>()(
     }),
     {
       name: 'gz-data',
-      version: 4,
+      version: 5,
       // v2: tasks gained `emoji` and `subtasks`; habits table added.
       // v3: goals gained `steps` (moving old goal-linked tasks into them happens in moveGoalTasksToSteps).
       // v4: days table added (productivity rating per day).
+      // v5: habits gained `schedule` (which days), notes gained `edited_at`.
       migrate: (persisted) => {
         const st = (persisted ?? {}) as Partial<TablesState>;
         const tasks: Record<string, Task> = {};
         for (const [id, t] of Object.entries(st.tasks ?? {})) tasks[id] = { ...FIELDS.tasks(), ...t };
         const goals: Record<string, Goal> = {};
         for (const [id, g] of Object.entries(st.goals ?? {})) goals[id] = { ...FIELDS.goals(), ...g, steps: g.steps ?? [] };
-        return { ...st, tasks, goals, habits: st.habits ?? {}, days: st.days ?? {} } as DataState;
+        const habits: Record<string, Habit> = {};
+        for (const [id, h] of Object.entries(st.habits ?? {})) habits[id] = { ...FIELDS.habits(), ...h };
+        const notes: Record<string, Note> = {};
+        for (const [id, n] of Object.entries(st.notes ?? {})) notes[id] = { ...FIELDS.notes(), ...n };
+        return { ...st, tasks, goals, habits, notes, days: st.days ?? {} } as DataState;
       },
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (s) => ({

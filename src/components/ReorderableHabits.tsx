@@ -4,13 +4,16 @@ import { View } from 'react-native';
 import { moveHabit } from '@/store/actions';
 import type { Habit } from '@/store/data';
 import { HabitCard } from './HabitCard';
+import { openHabitMenu } from './habitMenu';
 import { ReorderItem, ReorderList, type ReorderRow } from './reorder';
 
 /*
  * The habit cards, in your own order.
  *
  *   tap              → open the habit (or tick a day)
- *   press and hold   → the card lifts; drag it to move it, the others slide out of the way
+ *   press and hold   → the card lifts
+ *     · let go       → its menu (done, edit, pause, delete)
+ *     · drag         → move it; the others slide out of the way
  *
  * Same engine as the task list (see reorder.tsx). The order is saved in `sort_order`, so Today and
  * the habit analytics list the habits the same way.
@@ -44,7 +47,7 @@ const Item = memo(function Item({
   onMove: (from: number, to: number) => void;
 }) {
   return (
-    <ReorderItem id={habit.id} row={row} onMove={onMove} delay={Math.min(index, 8) * 40}>
+    <ReorderItem id={habit.id} row={row} onMove={onMove} onHold={() => openHabitMenu(habit)} delay={Math.min(index, 8) * 40}>
       {(ref) => (
         <View ref={ref} collapsable={false}>
           <HabitCard habit={habit} today={today} />

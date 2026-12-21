@@ -4,15 +4,23 @@ import { Alert, Platform, ScrollView, TextInput, View, type TextInputInstance } 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { IconBtn, Txt } from '@/components/ui';
-import { fmtClock, isoToKey, relativeLabel, todayKey } from '@/lib/date';
-import { haptic } from '@/lib/haptics';
+import { fullStamp, nowIso, stampLabel } from '@/lib/date';
+import { deleteNote, toggleNotePin } from '@/store/actions';
 import { useData } from '@/store/data';
+import { noteEdited } from '@/store/selectors';
 import { fonts, useTheme } from '@/theme';
+
+/** Save the text if it changed (which is what moves the note's "edited" date). */
+function save(id: string, { title, body }: { title: string; body: string }) {
+  const { notes, patch } = useData.getState();
+  const cur = notes[id];
+  if (!cur || cur.deleted || (title === cur.title && body === cur.body)) return;
+  patch('notes', id, { title, body, edited_at: nowIso() });
+}
 
 export default function NoteEditor() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const note = useData((s) => s.notes[id]);
-  const { patch, remove } = useData.getState();
   const { c, accent } = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -29,12 +37,7 @@ export default function NoteEditor() {
   };
   const bodyRef = useRef<TextInputInstance>(null);
 
-  const flush = () => {
-    const cur = useData.getState().notes[id];
-    if (!cur || cur.deleted) return;
-    const { title: t, body: b } = latest.current;
-    if (t !== cur.title || b !== cur.body) patch('notes', id, { title: t, body: b });
-  };
+  const flush = () => save(id, latest.current);
 
   // Autosave while typing.
   useEffect(() => {
@@ -50,7 +53,7 @@ export default function NoteEditor() {
       if (!cur || cur.deleted) return;
       const { title: t, body: b } = latest.current;
       if (!t.trim() && !b.trim()) useData.getState().remove('notes', id);
-      else if (t !== cur.title || b !== cur.body) useData.getState().patch('notes', id, { title: t, body: b });
+      else save(id, latest.current);
     },
     [id],
   );
@@ -66,13 +69,11 @@ export default function NoteEditor() {
   }
 
   const words = body.trim() ? body.trim().split(/\s+/).length : 0;
-  const day = isoToKey(note.updated_at) ?? todayKey();
-  const edited = day === todayKey() ? `TODAY ${fmtClock(note.updated_at)}` : relativeLabel(day);
 
   const del = () => {
     const run = () => {
-      remove('notes', id);
-      haptic.warning();
+      save(id, latest.current); // so undo brings back what's on screen
+      deleteNote(id);
       close();
     };
     if (Platform.OS === 'web' || (!title.trim() && !body.trim())) return run();
@@ -87,18 +88,18 @@ export default function NoteEditor() {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 }}>
         <IconBtn icon="chevron-down" size={36} onPress={close} />
         <View style={{ flex: 1, alignItems: 'center' }}>
-          <Txt variant="label">EDITED {edited}</Txt>
+          <Txt variant="label" numberOfLines={1}>
+            EDITED {stampLabel(noteEdited(note))}
+          </Txt>
         </View>
         <IconBtn
-          icon={note.pinned ? 'pin' : 'pin-outline'}
+          icon={note.pinned ? 'pushpin' : 'pushpin-outline'}
           size={36}
-          color={note.pinned ? accent : undefined}
-          onPress={() => {
-            patch('notes', id, { pinned: !note.pinned });
-            haptic.medium();
-          }}
+          accentFill={note.pinned}
+          onPress={() => toggleNotePin(id)}
+          label={note.pinned ? 'Unpin note' : 'Pin note to the top'}
         />
-        <IconBtn icon="trash-outline" size={36} onPress={del} />
+        <IconBtn icon="trash-outline" size={36} onPress={del} label="Delete note" />
       </View>
       <ScrollView
           automaticallyAdjustKeyboardInsets
@@ -106,6 +107,9 @@ export default function NoteEditor() {
         contentContainerStyle={{ paddingHorizontal: 22, paddingTop: 12, paddingBottom: insets.bottom + 60 }}
         keyboardShouldPersistTaps="handled"
       >
+        <Txt variant="label" style={{ marginBottom: 6 }}>
+          WRITTEN {fullStamp(note.created_at)}
+        </Txt>
         <TextInput
           value={title}
           onChangeText={onTitle}
