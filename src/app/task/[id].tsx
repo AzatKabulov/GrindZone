@@ -8,8 +8,10 @@ import { DatePicker, FieldLabel, SheetHeader } from '@/components/pickers';
 import { Subtasks } from '@/components/Subtasks';
 import { Button, Chip, Input } from '@/components/ui';
 import { PRIORITIES, type Priority } from '@/lib/categories';
-import { addDays, todayKey } from '@/lib/date';
+import { addDays } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
+import { useDiscardGuard } from '@/lib/useDiscardGuard';
+import { useToday } from '@/lib/useToday';
 import { toggleTask } from '@/store/actions';
 import { useData, uuid, type Subtask } from '@/store/data';
 import { fonts, useTheme } from '@/theme';
@@ -22,7 +24,7 @@ export default function TaskEditor() {
   const { create, patch, remove } = useData.getState();
   const { c, accent } = useTheme();
   const insets = useSafeAreaInsets();
-  const today = todayKey();
+  const today = useToday();
 
   const [title, setTitle] = useState(existing?.title ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
@@ -33,12 +35,15 @@ export default function TaskEditor() {
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const fields = () => ({ title: title.trim(), notes: notes.trim(), emoji, priority, subtasks: steps, due_date: due });
+  const [initial] = useState(() => JSON.stringify(fields()));
+  const leave = useDiscardGuard(JSON.stringify(fields()) !== initial);
 
   const save = () => {
     if (!title.trim()) return haptic.warning();
     if (existing) patch('tasks', existing.id, fields());
     else create('tasks', fields());
     haptic.medium();
+    leave();
     close();
   };
 
@@ -47,6 +52,7 @@ export default function TaskEditor() {
     const run = () => {
       remove('tasks', existing.id);
       haptic.warning();
+      leave();
       close();
     };
     if (Platform.OS === 'web') return run();
@@ -136,6 +142,7 @@ export default function TaskEditor() {
                 style={{ flex: 1 }}
                 onPress={() => {
                   if (title.trim()) patch('tasks', existing.id, fields());
+                  leave();
                   close();
                   setTimeout(() => toggleTask(existing.id), 250);
                 }}

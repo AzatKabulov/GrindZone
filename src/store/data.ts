@@ -1,10 +1,10 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
 import type { BlockCategory, GoalCategory, Priority } from '@/lib/categories';
 import { nowIso, todayKey } from '@/lib/date';
+import { safeStorage } from './storage';
 
 /**
  * Local-first data store.
@@ -98,7 +98,6 @@ export interface Habit extends Base {
   sort_order: number;
   /**
    * Nice to do, fine to skip (gym, say). Left out of every total and percentage; doing it is a bonus.
-   * Habits saved before this existed have no value: read it with `isOptional`.
    */
   optional: boolean;
   /** Which days it's on, oldest plan first (empty = every day). See store/habits.ts. */
@@ -165,11 +164,20 @@ const FIELDS: { [K in TableName]: () => Fields<K> } = {
 
 type TablesState = { [K in TableName]: Record<string, RowMap[K]> };
 
+/** What the server had for a habit when we last heard from it. */
+export interface HabitBase {
+  checks: string[];
+  /** Raw server_updated_at of that version ('' = not known yet). */
+  rev: string;
+}
+
 interface DataState extends TablesState {
   /** `${table}:${id}` of rows not yet pushed to the server. */
   dirty: Record<string, true>;
   /** Pull cursors (raw server_updated_at of the newest row seen), per table. */
   cursors: Partial<Record<TableName, string>>;
+  /** Last known server version of each habit, so ticks made on two devices can be merged day by day. */
+  habitBase: Record<string, HabitBase>;
   /** Supabase user id this local data belongs to. null = guest / not signed in yet. */
   ownerId: string | null;
   hydrated: boolean;
@@ -184,6 +192,10 @@ interface DataState extends TablesState {
   mergeRemote: (table: TableName, rows: Record<string, unknown>[]) => void;
   markClean: (table: TableName, items: { id: string; updated_at: string }[]) => void;
   setCursor: (table: TableName, cursor: string) => void;
+  /** Habits the server accepted: remember that version and mark them clean (not if columns were left out: `partial`). */
+  habitsPushed: (items: { id: string; updated_at: string; checks: string[]; rev: string }[], partial: boolean) => void;
+  /** Habits the server turned out not to have: send them as new next time. */
+  forgetHabitBase: (ids: string[]) => void;
   /** Wipe local data and attach the store to another owner. */
   resetFor: (ownerId: string | null) => void;
   /** Attach guest data to a freshly signed-in account (everything gets uploaded). */
@@ -223,9 +235,39 @@ function fromRemote<K extends TableName>(table: K, row: Record<string, unknown>,
   return { row: { ...FIELDS[table](), ...out } as unknown as RowMap[K], complete };
 }
 
+/**
+ * Ticks from two devices: keep every tick, drop only the days unticked on one side since `base`
+ * (the version both sides started from). With no common version, nothing is dropped.
+ */
+export function mergeChecks(local: string[], remote: string[], base?: string[]): string[] {
+  const l = new Set(local);
+  const r = new Set(remote);
+  const b = new Set(base ?? []);
+  return [...new Set([...local, ...remote])].filter((d) => (l.has(d) && r.has(d)) || !b.has(d)).sort();
+}
+
+const sameDays = (a: string[], b: string[]) => a.length === b.length && a.every((d) => b.includes(d));
+
+/** An unsent local habit meets a newer server version. Returns the merged row and whether it still has to be sent. */
+function mergeHabit(local: Habit, remote: Habit, base?: HabitBase): { row: Habit; dirty: boolean } {
+  const localChecks = local.checks ?? [];
+  const checks = mergeChecks(localChecks, remote.checks ?? [], base?.checks);
+  const localTime = ms(local.updated_at);
+  const remoteTime = ms(remote.updated_at);
+  if (localTime > remoteTime) {
+    // The other fields are newer here.
+    if (sameDays(checks, localChecks)) return { row: local, dirty: true };
+    return { row: { ...local, checks, updated_at: new Date(Math.max(Date.now(), localTime + 1)).toISOString() }, dirty: true };
+  }
+  if (sameDays(checks, remote.checks ?? [])) return { row: remote, dirty: false };
+  return { row: { ...remote, checks, updated_at: new Date(Math.max(Date.now(), remoteTime + 1)).toISOString() }, dirty: true };
+}
+
 const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0);
 
 export const uuid = () => Crypto.randomUUID();
+
+const disk = safeStorage('gz-data');
 
 export const useData = create<DataState>()(
   persist(
@@ -233,6 +275,7 @@ export const useData = create<DataState>()(
       ...emptyTables(),
       dirty: {},
       cursors: {},
+      habitBase: {},
       ownerId: null,
       hydrated: false,
 
@@ -318,11 +361,26 @@ export const useData = create<DataState>()(
         set((s) => {
           const next = { ...s[table] } as Record<string, RowMap[TableName]>;
           const dirty = { ...s.dirty };
+          const habitBase = table === 'habits' ? { ...s.habitBase } : s.habitBase;
           let cleaned = false;
           for (const raw of rows) {
             const local = next[String(raw.id)];
             const { row: remote, complete } = fromRemote(table, raw, local);
             const key = `${table}:${remote.id}`;
+            if (table === 'habits') {
+              const r = remote as Habit;
+              const base = habitBase[r.id];
+              habitBase[r.id] = { checks: r.checks ?? [], rev: String(raw.server_updated_at ?? '') };
+              if (local && dirty[key]) {
+                const merged = mergeHabit(local as Habit, r, base);
+                next[r.id] = merged.row;
+                if (!merged.dirty && complete) {
+                  delete dirty[key];
+                  cleaned = true;
+                }
+                continue;
+              }
+            }
             if (local && dirty[key] && ms(local.updated_at) > ms(remote.updated_at)) continue;
             next[remote.id] = remote;
             // Columns the server can't store yet still have to go up later, so the row stays dirty.
@@ -332,7 +390,7 @@ export const useData = create<DataState>()(
             }
           }
           // Same `dirty` object when nothing changed: a new one would schedule another sync (see startSync).
-          return { [table]: next, ...(cleaned ? { dirty } : null) } as Partial<DataState>;
+          return { [table]: next, habitBase, ...(cleaned ? { dirty } : null) } as Partial<DataState>;
         });
       },
 
@@ -348,35 +406,59 @@ export const useData = create<DataState>()(
 
       setCursor: (table, cursor) => set((s) => ({ cursors: { ...s.cursors, [table]: cursor } })),
 
-      resetFor: (ownerId) => set({ ...emptyTables(), dirty: {}, cursors: {}, ownerId }),
+      habitsPushed: (items, partial) =>
+        set((s) => {
+          const dirty = partial ? s.dirty : { ...s.dirty };
+          const habitBase = { ...s.habitBase };
+          for (const { id, updated_at, checks, rev } of items) {
+            habitBase[id] = { checks, rev };
+            if (!partial && s.habits[id]?.updated_at === updated_at) delete dirty[`habits:${id}`];
+          }
+          return { dirty, habitBase };
+        }),
+
+      forgetHabitBase: (ids) =>
+        set((s) => {
+          const habitBase = { ...s.habitBase };
+          for (const id of ids) delete habitBase[id];
+          return { habitBase };
+        }),
+
+      resetFor: (ownerId) => set({ ...emptyTables(), dirty: {}, cursors: {}, habitBase: {}, ownerId }),
 
       adopt: (ownerId) =>
         set((s) => {
           const dirty: Record<string, true> = {};
           for (const t of TABLES) for (const id of Object.keys(s[t])) dirty[`${t}:${id}`] = true;
-          return { ownerId, dirty, cursors: {} };
+          return { ownerId, dirty, cursors: {}, habitBase: {} };
         }),
     }),
     {
       name: 'gz-data',
-      version: 5,
+      version: 6,
       // v2: tasks gained `emoji` and `subtasks`; habits table added.
       // v3: goals gained `steps` (moving old goal-linked tasks into them happens in moveGoalTasksToSteps).
       // v4: days table added (productivity rating per day).
       // v5: habits gained `schedule` (which days), notes gained `edited_at`.
-      migrate: (persisted) => {
-        const st = (persisted ?? {}) as Partial<TablesState>;
-        const tasks: Record<string, Task> = {};
-        for (const [id, t] of Object.entries(st.tasks ?? {})) tasks[id] = { ...FIELDS.tasks(), ...t };
-        const goals: Record<string, Goal> = {};
-        for (const [id, g] of Object.entries(st.goals ?? {})) goals[id] = { ...FIELDS.goals(), ...g, steps: g.steps ?? [] };
-        const habits: Record<string, Habit> = {};
-        for (const [id, h] of Object.entries(st.habits ?? {})) habits[id] = { ...FIELDS.habits(), ...h };
-        const notes: Record<string, Note> = {};
-        for (const [id, n] of Object.entries(st.notes ?? {})) notes[id] = { ...FIELDS.notes(), ...n };
-        return { ...st, tasks, goals, habits, notes, days: st.days ?? {} } as DataState;
+      // v6: every row gets the fields it's missing (habits made before `optional` existed were rejected by
+      // the server); habitBase added. Habits are pulled once more to learn their server version.
+      migrate: (persisted, version) => {
+        const st = (persisted ?? {}) as Partial<DataState>;
+        const tables = emptyTables() as Record<TableName, Record<string, unknown>>;
+        for (const t of TABLES) {
+          for (const [id, row] of Object.entries(st[t] ?? {})) tables[t][id] = { ...FIELDS[t](), ...row };
+        }
+        const next = { ...st, ...(tables as TablesState), habitBase: st.habitBase ?? {} };
+        if (version < 6) {
+          next.cursors = { ...st.cursors };
+          delete next.cursors.habits;
+          for (const h of Object.values(next.habits)) {
+            if (!st.dirty?.[`habits:${h.id}`]) next.habitBase[h.id] = { checks: h.checks ?? [], rev: '' };
+          }
+        }
+        return next as DataState;
       },
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: createJSONStorage(() => disk.storage),
       partialize: (s) => ({
         goals: s.goals,
         tasks: s.tasks,
@@ -386,10 +468,11 @@ export const useData = create<DataState>()(
         days: s.days,
         dirty: s.dirty,
         cursors: s.cursors,
+        habitBase: s.habitBase,
         ownerId: s.ownerId,
       }),
-      onRehydrateStorage: () => () => {
-        useData.setState({ hydrated: true });
+      onRehydrateStorage: () => (_state, error) => {
+        if (disk.settle(error)) useData.setState({ hydrated: true });
       },
     },
   ),

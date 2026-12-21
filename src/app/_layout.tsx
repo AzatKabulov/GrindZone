@@ -16,10 +16,12 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { FocusEngine } from '@/components/FocusEngine';
 import { FxHost } from '@/components/FxHost';
 import { MenuHost } from '@/components/MenuHost';
+import { RecoveryScreen } from '@/components/RecoveryScreen';
 import { PeekHost } from '@/components/TaskPeek';
 import { startAuth, useAuth } from '@/store/auth';
 import { useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
+import { useLoadFailures } from '@/store/storage';
 import { startSync } from '@/store/sync';
 import { useApplyAppearance, useTheme } from '@/theme';
 
@@ -44,15 +46,17 @@ export default function RootLayout() {
   const theme = useTheme();
   useApplyAppearance();
 
-  const ready = (fontsLoaded || !!fontError) && dataReady && settingsReady && authReady;
+  const loadFailed = useLoadFailures((s) => Object.keys(s).length > 0);
+  const fontsReady = fontsLoaded || !!fontError;
+  const ready = fontsReady && dataReady && settingsReady && authReady;
 
   useEffect(() => {
     if (dataReady && authReady) startSync();
   }, [dataReady, authReady]);
 
   useEffect(() => {
-    if (ready) SplashScreen.hideAsync().catch(() => {});
-  }, [ready]);
+    if (ready || (fontsReady && loadFailed)) SplashScreen.hideAsync().catch(() => {});
+  }, [ready, fontsReady, loadFailed]);
 
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(theme.c.bg).catch(() => {});
@@ -74,6 +78,7 @@ export default function RootLayout() {
     };
   }, [theme]);
 
+  if (fontsReady && loadFailed) return <RecoveryScreen />;
   if (!ready) return null;
 
   const signedIn = !!session || guest;

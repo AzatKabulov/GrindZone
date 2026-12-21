@@ -5,8 +5,8 @@ import { ScrollView } from 'react-native';
 import { HeaderBar } from '@/components/HeaderBar';
 import { ReorderableHabits } from '@/components/ReorderableHabits';
 import { Empty, IconBtn, Screen, ScreenTitle, Section, TAB_BAR_SPACE } from '@/components/ui';
-import { addDays, startOfWeek, todayKey } from '@/lib/date';
-import { useNow } from '@/lib/useNow';
+import { addDays, startOfWeek } from '@/lib/date';
+import { useToday } from '@/lib/useToday';
 import { useData } from '@/store/data';
 import { useDrag } from '@/store/drag';
 import { habitDay, habitsInOrder, isOnList, isOptional, isPaused } from '@/store/habits';
@@ -20,8 +20,7 @@ import { habitRate, sumRates } from '@/store/habitStats';
 export default function HabitsScreen() {
   const habits = useData((s) => s.habits);
   const dragging = useDrag((s) => s.dragging);
-  useNow(30000); // left open overnight, the screen has to move on to the new day
-  const today = todayKey();
+  const today = useToday();
   const { groups, total, day, week } = useMemo(() => {
     const list = habitsInOrder(habits);
     const monday = startOfWeek(today);

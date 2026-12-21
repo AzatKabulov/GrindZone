@@ -1,8 +1,8 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
 import type { AccentKey, ThemeMode } from '@/theme/tokens';
+import { safeStorage } from './storage';
 
 interface SettingsState {
   mode: ThemeMode;
@@ -22,6 +22,8 @@ interface SettingsState {
   set: (patch: Partial<Omit<SettingsState, 'set' | 'hydrated'>>) => void;
 }
 
+const disk = safeStorage('gz-settings');
+
 export const useSettings = create<SettingsState>()(
   persist(
     (set) => ({
@@ -38,10 +40,10 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: 'gz-settings',
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: createJSONStorage(() => disk.storage),
       partialize: ({ hydrated, set, ...rest }) => rest,
-      onRehydrateStorage: () => () => {
-        useSettings.setState({ hydrated: true });
+      onRehydrateStorage: () => (_state, error) => {
+        if (disk.settle(error)) useSettings.setState({ hydrated: true });
       },
     },
   ),

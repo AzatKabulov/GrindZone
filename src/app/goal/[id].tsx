@@ -7,8 +7,10 @@ import { FxHost } from '@/components/FxHost';
 import { DatePicker, FieldLabel, SheetHeader } from '@/components/pickers';
 import { Subtasks } from '@/components/Subtasks';
 import { Button, Card, Input, ProgressBar, Section, Txt } from '@/components/ui';
-import { addDays, diffDays, nowIso, todayKey } from '@/lib/date';
+import { addDays, diffDays, nowIso } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
+import { useDiscardGuard } from '@/lib/useDiscardGuard';
+import { useToday } from '@/lib/useToday';
 import { addGoalStep, removeGoalStep, setGoalAchieved, toggleGoalStep } from '@/store/actions';
 import { uuid, useData, type GoalStep } from '@/store/data';
 import { goalProgress } from '@/store/selectors';
@@ -22,7 +24,7 @@ export default function GoalScreen() {
   const { create, patch, remove } = useData.getState();
   const { c, accent } = useTheme();
   const insets = useSafeAreaInsets();
-  const today = todayKey();
+  const today = useToday();
 
   const [title, setTitle] = useState(existing?.title ?? '');
   const [why, setWhy] = useState(existing?.why ?? '');
@@ -35,6 +37,7 @@ export default function GoalScreen() {
   const achieved = existing?.status === 'achieved';
   const dirty = !!existing && (title.trim() !== existing.title || why.trim() !== existing.why || target !== existing.target_date);
 
+  const leave = useDiscardGuard(isNew ? !!(title.trim() || why.trim() || target || draftSteps.length) : dirty);
   const close = () => (router.canGoBack() ? router.back() : router.replace('/goals'));
   const fields = () => ({ title: title.trim(), why: why.trim(), target_date: target });
 
@@ -43,10 +46,12 @@ export default function GoalScreen() {
     if (existing) {
       patch('goals', existing.id, fields());
       haptic.medium();
+      leave();
       close();
     } else {
       const g = create('goals', { ...fields(), steps: draftSteps });
       haptic.success();
+      leave();
       router.replace({ pathname: '/goal/[id]', params: { id: g.id } });
     }
   };
@@ -56,6 +61,7 @@ export default function GoalScreen() {
     const run = () => {
       remove('goals', existing.id);
       haptic.warning();
+      leave();
       close();
     };
     if (Platform.OS === 'web') return run();

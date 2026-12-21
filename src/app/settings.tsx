@@ -2,12 +2,13 @@ import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Alert, Platform, ScrollView, Switch, Text, View } from 'react-native';
+import { ScrollView, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SheetHeader } from '@/components/pickers';
 import { Heatmap } from '@/components/Heatmap';
 import { Button, Card, Input, Press, Section, Txt, type IconName } from '@/components/ui';
+import { confirm } from '@/lib/confirm';
 import { isoToKey, fmtClock, relativeLabel, todayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useAuth } from '@/store/auth';
@@ -15,7 +16,7 @@ import { useData } from '@/store/data';
 import { useFocus } from '@/store/focus';
 import { activeDays, activityByDay, bestStreak } from '@/store/selectors';
 import { useSettings } from '@/store/settings';
-import { signOut, syncNow, useSync } from '@/store/sync';
+import { deleteAccount, exitGuest, signOut, syncAll, unsyncedCount, useSync } from '@/store/sync';
 import { ACCENT_KEYS, ACCENTS, alpha, fonts, useTheme, type ThemeMode } from '@/theme';
 
 export default function SettingsScreen() {
@@ -32,6 +33,8 @@ export default function SettingsScreen() {
   const focusHistory = useFocus((s) => s.history);
   const dirtyCount = useData((s) => Object.keys(s.dirty).length);
   const [name, setName] = useState(settings.name);
+  const [busy, setBusy] = useState<'signout' | 'delete' | null>(null);
+  const [accountError, setAccountError] = useState<string | null>(null);
 
   const stats = useMemo(() => {
     const days = activeDays(tasks, goals, habits, focusHistory);
@@ -47,22 +50,45 @@ export default function SettingsScreen() {
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
-  const doSignOut = () => {
-    const run = async () => {
-      haptic.warning();
-      await signOut();
-    };
-    if (Platform.OS === 'web') return void run();
-    Alert.alert(
-      session ? 'Sign out?' : 'Leave offline mode?',
-      session
-        ? 'Your data is backed up to your account. It will be removed from this device until you sign in again.'
-        : 'You will go back to the sign-in screen. Data stored on this device stays here until you sign in.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: session ? 'Sign out' : 'Continue', style: 'destructive', onPress: () => void run() },
-      ],
-    );
+  const doSignOut = async () => {
+    const sure = await confirm({
+      title: 'Sign out?',
+      message: 'Your data will be removed from this device. It stays in your account and comes back when you sign in again.',
+      ok: 'Sign out',
+    });
+    if (!sure) return;
+    haptic.warning();
+    setBusy('signout');
+    if ((await signOut()) === 'unsynced') {
+      const n = unsyncedCount();
+      const lose = await confirm({
+        title: `${n} ${n === 1 ? "change isn't" : "changes aren't"} backed up`,
+        message: 'They only exist on this device. If you sign out now, they are lost. Go online and try again to keep them.',
+        ok: 'Sign out anyway',
+        cancel: 'Stay signed in',
+      });
+      if (lose) await signOut({ discard: true });
+    }
+    setBusy(null);
+  };
+
+  const doDelete = async () => {
+    const sure = await confirm({
+      title: 'Delete your account?',
+      message: 'Your account and everything in it (tasks, plans, goals, notes, habits, ratings and focus history) will be deleted for good, on all your devices. This cannot be undone.',
+      ok: 'Delete everything',
+    });
+    if (!sure) return;
+    haptic.warning();
+    setBusy('delete');
+    setAccountError(null);
+    try {
+      await deleteAccount();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setAccountError(/network|fetch|permission denied/i.test(msg) ? 'Nothing was deleted: no connection. Go online and try again.' : `Nothing was deleted. ${msg}`);
+    }
+    setBusy(null);
   };
 
   const lastSync = sync.lastSyncedAt
@@ -244,7 +270,7 @@ export default function SettingsScreen() {
                   {sync.error}
                 </Txt>
               ) : null}
-              <Button label="SYNC NOW" icon="sync" variant="outline" small onPress={() => void syncNow()} />
+              <Button label="SYNC NOW" icon="sync" variant="outline" small onPress={() => void syncAll()} />
             </Card>
           ) : (
             <Card style={{ gap: 12, borderColor: alpha(accent, 0.4) }}>
@@ -253,12 +279,26 @@ export default function SettingsScreen() {
                 Data lives only on this phone. Create an account to back everything up and get it on any device — your
                 current data comes with you.
               </Txt>
-              <Button label="BACK UP MY DATA" icon="cloud-upload-outline" small onPress={() => settings.set({ guest: false })} />
+              <Button label="BACK UP MY DATA" icon="cloud-upload-outline" small onPress={exitGuest} />
             </Card>
           )}
         </View>
 
-        <Button label={session ? 'SIGN OUT' : 'EXIT OFFLINE MODE'} icon="log-out-outline" variant="danger" onPress={doSignOut} />
+        <View style={{ gap: 10 }}>
+          {session ? (
+            <>
+              <Button label={busy === 'signout' ? 'BACKING UP…' : 'SIGN OUT'} icon="log-out-outline" variant="danger" onPress={() => void doSignOut()} disabled={!!busy} />
+              <Button label={busy === 'delete' ? 'DELETING…' : 'DELETE ACCOUNT'} variant="ghost" small onPress={() => void doDelete()} disabled={!!busy} />
+            </>
+          ) : (
+            <Button label="EXIT OFFLINE MODE" icon="log-out-outline" variant="outline" onPress={exitGuest} />
+          )}
+          {accountError ? (
+            <Txt variant="small" color={c.danger} style={{ textAlign: 'center' }}>
+              {accountError}
+            </Txt>
+          ) : null}
+        </View>
 
         <Txt variant="label" color={c.textFaint} style={{ textAlign: 'center' }}>
           GRINDZONE v{Constants.expoConfig?.version ?? '1.0.0'}

@@ -45,7 +45,7 @@ export default function TodayScreen() {
   const habits = useData((s) => s.habits);
   const create = useData((s) => s.create);
   const focusHistory = useFocus((s) => s.history);
-  const focusMin = useFocus((s) => s.focusMin);
+  const focusMinutes = useFocus((s) => s.minutes);
   const customMantra = useSettings((s) => s.customMantra);
   const mantraSize = useSettings((s) => s.mantraSize ?? 48);
   const syncError = useSync((s) => s.status === 'error');
@@ -143,7 +143,7 @@ export default function TodayScreen() {
               <View style={{ flexDirection: 'row' }}>
                 <MiniStat
                   icon="timer-outline"
-                  value={focusToday ? fmtDuration(focusToday * focusMin).toLowerCase() : '—'}
+                  value={focusToday ? fmtDuration(focusMinutes[today] ?? 0).toLowerCase() : '—'}
                   label={focusToday ? `FOCUS · ${focusToday}×` : 'FOCUS'}
                   onPress={() => router.push('/focus')}
                 />

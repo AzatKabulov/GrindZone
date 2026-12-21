@@ -8,6 +8,7 @@ import { Button, Chip, Input, Txt } from '@/components/ui';
 import { BLOCK_CATEGORIES, BLOCK_CATEGORY_KEYS, blockColor, type BlockCategory } from '@/lib/categories';
 import { fmtDuration, fmtMin, PLAN_DAY_END, todayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
+import { useDiscardGuard } from '@/lib/useDiscardGuard';
 import { useData } from '@/store/data';
 import { fonts, useTheme } from '@/theme';
 
@@ -36,11 +37,15 @@ export default function BlockEditor() {
   const kinds = BLOCK_CATEGORY_KEYS.includes(category) ? BLOCK_CATEGORY_KEYS : [...BLOCK_CATEGORY_KEYS, category];
   const close = () => (router.canGoBack() ? router.back() : router.replace('/plan'));
 
+  const fields = { title: title.trim(), category, start_min: start, end_min: Math.max(start + 5, end), note: note.trim() };
+  const [initial] = useState(() => JSON.stringify(fields));
+  const leave = useDiscardGuard(JSON.stringify(fields) !== initial);
+
   const save = () => {
-    const fields = { title: title.trim(), category, date, start_min: start, end_min: Math.max(start + 5, end), note: note.trim() };
-    if (existing) patch('blocks', existing.id, fields);
-    else create('blocks', fields);
+    if (existing) patch('blocks', existing.id, { ...fields, date });
+    else create('blocks', { ...fields, date });
     haptic.medium();
+    leave();
     close();
   };
 
@@ -49,6 +54,7 @@ export default function BlockEditor() {
     const run = () => {
       remove('blocks', existing.id);
       haptic.warning();
+      leave();
       close();
     };
     if (Platform.OS === 'web') return run();

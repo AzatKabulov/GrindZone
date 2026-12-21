@@ -88,7 +88,7 @@ Most productivity apps split the day across separate tools: one for to-dos, one 
 | **Goals** | A title, a "why", a deadline and its own **checklist of steps** (steps are not tasks). An overall progress bar counts progress in steps across all goals. Achieving a goal triggers a full-screen celebration, and the **trophy history** lists every achieved goal with how long it took and whether it beat the deadline. |
 | **Focus** | Pomodoro with 15 / 25 / 45 / 60-minute sessions and 5 / 10 / 15-minute breaks, plus pause, reset and skip. The timer survives the app being backgrounded or the phone being locked, and **local notifications** fire when a session or break ends. It can be linked to a task. |
 | **Notes** | A full-page notes list with autosave and search. Every note shows **when it was written**, and when it was last edited if you came back to it later. **Press and hold** a note to edit, pin, duplicate, share (or copy) or delete it, with undo. |
-| **Profile** | Lifetime stats (tasks done, best streak, focus sessions, goals achieved), a **GitHub-style 6-month activity map**, System / Dark / Light theme, 5 accent colours, a haptics toggle and account management. |
+| **Profile** | Lifetime stats (tasks done, best streak, focus sessions, goals achieved), a **GitHub-style 6-month activity map**, System / Dark / Light theme, 5 accent colours, a haptics toggle and account management (sign out, delete account). |
 
 ## Tech stack
 
@@ -112,7 +112,7 @@ flowchart LR
     Store -- "dirty set" --> Sync["Sync engine"]
     Sync -- "1 · upsert changed rows" --> DB[("Supabase Postgres<br/>RLS: own rows only")]
     DB -- "2 · rows changed since cursor" --> Sync
-    Sync -- "merge (last write wins)" --> Store
+    Sync -- "merge" --> Store
     Store -- "selectors" --> UI
 ```
 
@@ -120,18 +120,23 @@ flowchart LR
 
 ### Sync protocol
 
-1. **Push:** dirty rows are upserted to Supabase in chunks of 500. A row is marked clean only if it hasn't been edited again while the request was in flight.
+1. **Push:** dirty rows are upserted to Supabase in chunks of 500. A row is marked clean only if it hasn't been edited again while the request was in flight. If the server refuses a chunk, it is split until the bad row is found, so **one bad row never holds up the rest**; Profile names it, and it's retried once you edit it or tap *Sync now*.
 2. **Pull:** each table is read in pages of 1,000, ordered by `server_updated_at` and starting after the last saved cursor, so every sync fetches only what changed.
 3. **Conflicts:** last write wins on the client's `updated_at`. This is enforced in two places: the client won't overwrite a newer local edit, and a Postgres trigger (`gz_touch`) **drops stale updates** coming from another device.
-4. **Deletes** are soft (`deleted = true` tombstones), so a delete on one device reaches every other device.
-5. **Cursor safety:** the trigger stamps `server_updated_at` with `clock_timestamp()` rather than `now()`, so rows written in the same transaction still get distinct, ordered cursor values and none are skipped.
-6. **New columns:** if the server doesn't have a new column yet (its migration hasn't run), rows sync without it, the device keeps its own value, and the column goes up once it exists.
-7. **When it runs:** 1.2 s after a change (debounced), when the app returns to the foreground, and every 5 minutes. Only one sync runs at a time, and changes made during a sync trigger a follow-up run.
+4. **Habit ticks are merged day by day.** All ticks of a habit live in one row, so last-write-wins would lose days ticked on another phone. The device remembers the last server version of each habit and only writes over exactly that version; if the server has a newer one, it does a three-way merge and tries again.
+5. **Deletes** are soft (`deleted = true` tombstones), so a delete on one device reaches every other device.
+6. **Cursor safety:** the trigger stamps `server_updated_at` with `clock_timestamp()` rather than `now()`, so rows written in the same transaction still get distinct, ordered cursor values and none are skipped.
+7. **New columns:** if the server doesn't have a new column yet (its migration hasn't run), rows sync without it, the device keeps its own value, and the column goes up once it exists.
+8. **When it runs:** a change is pushed 1.2 s after you make it (debounced), usually as a single request. Pulls happen at launch, when the app returns to the foreground (at most once a minute) and every 5 minutes. Only one sync runs at a time, and anything asked for meanwhile runs right after.
 
 ### Accounts and security
 
 - Every table has **Row Level Security** with "own rows" policies (`(select auth.uid()) = user_id`), and `user_id` defaults to `auth.uid()`. The publishable key in the client can't read or write anyone else's data.
-- **Guest mode:** the app works fully without an account. When a guest signs up, their local data is attached to the new account and uploaded. Signing in as a *different* user clears the local cache instead of mixing two people's data.
+- **Guest mode:** the app works fully without an account. When a guest signs up, their local data is attached to the new account and uploaded. Signing in as a *different* user clears the local cache instead of mixing two people's data. Leaving guest mode keeps the data on the device.
+- **Signing out** backs up first and clears only this device. If something can't be backed up, the app says so and asks before anything is lost.
+- **Offline with an expired login** you stay signed in and the app opens straight away with the saved data; the login is renewed once there's a connection.
+- **Forgot password:** paste the link (or type the code) from Supabase's recovery email into the app and choose a new password. This works with the default email template.
+- **Delete account** removes the user and, through `on delete cascade`, every row they own (`delete_account()` in the migrations).
 
 ### Data model
 
@@ -148,7 +153,7 @@ Every table also has `id` (client-generated UUID), `user_id`, `created_at`, `upd
 
 ## Engineering highlights
 
-- **Background-safe timer.** The focus timer stores an absolute `endsAt` timestamp instead of counting ticks, so it stays accurate after the app is suspended or the phone is locked. Local notifications for "focus done" and "break over" are scheduled when a session starts and cancelled when it's paused or reset.
+- **Background-safe timer.** The focus timer stores an absolute `endsAt` timestamp instead of counting ticks, so it stays accurate after the app is suspended or the phone is locked. Local notifications for "focus done" and "break over" are scheduled when a session starts and cancelled when it's paused or reset, even after an app restart.
 - **Animations without dropped frames.** Checkbox pops, progress rings, the long-press preview and celebration overlays run on the UI thread with Reanimated 4. When you tick a task, the checkbox animates first and the store update follows about 380 ms later, so rows don't disappear mid-animation.
 - **Gestures that don't fight each other.** Hold (drag or preview) and swipe (delete) are composed as competing gestures, so whichever starts first wins; a horizontal swipe fails as soon as the finger moves vertically, so scrolling stays smooth.
 - **Drag to reorder without jank.** One long-press gesture (Gesture Handler 3 + Reanimated worklets on the UI thread) either opens the preview or starts a drag. Tasks and habits share the same engine (`components/reorder.tsx`). Rows are positioned from a shared order and their measured heights, so the order shown while dragging is exactly the order that gets saved and rows never jump on drop. Moving a task or habit usually writes a single row: it takes a `sort_order` between its new neighbours.
@@ -158,10 +163,10 @@ Every table also has `id` (client-generated UUID), `user_id`, `created_at`, `upd
 - **Charts that read clearly.** Single-series bar charts with thin rounded bars, recessive hairline grids and selective labels. The red → green productivity scale was checked with a colour-vision-deficiency validator, and every coloured day also shows done/total, so colour is never the only cue.
 - **Keyboard-safe forms.** Every form scrolls with native keyboard insets (`automaticallyAdjustKeyboardInsets`), which measure the real on-screen position, so the field you're typing in stays visible even inside slide-up sheets.
 - **Data migrations that sync.** When goal steps moved out of tasks into the goal itself, an idempotent migration (same ids) runs after every sync, so every device converges on the same result.
-- **Versioned on-device schema.** The persisted store has a `version` and a `migrate` step, so updates never wipe data already on the device.
+- **Versioned on-device schema.** The persisted store has a `version` and a `migrate` step, so updates never wipe data already on the device. If the saved data can't be read, nothing is written over it: a recovery screen lets you try again or start fresh (the unreadable copy is kept).
 - **Over-the-air delivery.** `runtimeVersion` follows the SDK version, so every `eas update` reaches phones running Expo Go with no native build or App Store review.
 - **Backend keep-alive.** A scheduled GitHub Action pings Supabase twice a week so the free-tier project is never paused.
-- **Code quality.** TypeScript `strict`, ESLint (`eslint-config-expo`, including the React Hooks / React Compiler rules) and a `@/` path alias. Lint and typecheck pass cleanly.
+- **Code quality.** TypeScript `strict`, ESLint (`eslint-config-expo`, including the React Hooks / React Compiler rules) and a `@/` path alias. Tests run the real stores and the real Supabase client against an in-memory server: sync, merging, sign-out, offline launch, unreadable storage, focus timer and dates.
 
 ## Try it on your iPhone
 
@@ -203,6 +208,7 @@ Out of the box the app connects to the existing GrindZone backend. To run it aga
    EXPO_PUBLIC_SUPABASE_KEY=sb_publishable_...
    ```
 3. Optional: under **Authentication → Sign In / Providers → Email**, turn off **Confirm email** so new accounts can sign in straight away.
+4. Supabase's built-in email service is for testing only (few emails per hour, and only to members of your project's team). For other people to get confirmation and password emails, set up your own SMTP server under **Authentication → Emails**.
 
 ### Scripts
 
@@ -212,6 +218,7 @@ Out of the box the app connects to the existing GrindZone backend. To run it aga
 | `npm run web` | Run the app in a browser |
 | `npm run typecheck` | Type-check with `tsc --noEmit` |
 | `npm run lint` | Lint with ESLint (`expo lint`) |
+| `npm test` | Run the tests (Jest, `jest-expo`) |
 | `npm run publish` | Publish an over-the-air update to the `main` channel (EAS Update) |
 
 ## Project structure
@@ -245,9 +252,12 @@ src/
 │   ├── habits.ts         # Habit rules: which days, days off, pause, streaks
 │   ├── habitStats.ts     # Habit analytics (weekly rates, weekday breakdown, trends)
 │   ├── wrap.ts           # Weekly Wrap numbers, score and week-over-week comparison
+│   ├── storage.ts        # Safe on-device storage (never overwrites what it couldn't read)
+│   ├── passwordReset.ts  # Forgot password
 │   └── auth.ts, settings.ts, fx.ts, peek.ts, drag.ts
 ├── lib/                  # Dates, plan parser, quotes, categories, colours, haptics, notifications, Supabase client
 └── theme/                # Colour tokens (dark/light), accents, typography
+tests/                    # Jest tests and the in-memory Supabase stand-in
 supabase/migrations/      # Postgres schema, RLS policies, sync trigger
 .github/workflows/        # Supabase keep-alive
 ```

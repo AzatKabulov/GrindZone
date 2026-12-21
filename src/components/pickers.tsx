@@ -5,8 +5,9 @@ import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { addDays, dateKey, fmtMin, monthLong, parseKey, relativeLabel, todayKey } from '@/lib/date';
+import { addDays, dateKey, fmtMin, monthLong, parseKey, relativeLabel } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
+import { useToday } from '@/lib/useToday';
 import { fonts, useTheme } from '@/theme';
 import { Button, Chip, Press, Txt, type IconName } from './ui';
 
@@ -26,7 +27,7 @@ export function DatePicker({
   /** Override the quick-pick chips (a calendar "PICK" chip is always added). */
   options?: { label: string; v: string | null }[];
 }) {
-  const today = todayKey();
+  const today = useToday();
   const quick: { label: string; v: string | null }[] = options ?? [
     { label: 'TODAY', v: today },
     { label: 'TOMORROW', v: addDays(today, 1) },
@@ -66,7 +67,7 @@ export function MiniCalendar({
   onChange: (v: string) => void;
 }) {
   const { c, accent, onAccent } = useTheme();
-  const today = todayKey();
+  const today = useToday();
   const base = parseKey(value ?? today);
   const [cursor, setCursor] = useState(new Date(base.getFullYear(), base.getMonth(), 1));
 

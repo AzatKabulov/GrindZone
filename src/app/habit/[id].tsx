@@ -10,9 +10,10 @@ import { FxHost } from '@/components/FxHost';
 import { MonthGrid, MonthHeader, shiftMonth, useCellSize } from '@/components/MonthCalendar';
 import { FieldLabel, SheetHeader } from '@/components/pickers';
 import { Button, Card, Txt } from '@/components/ui';
-import { addDays, niceLabel, parseKey, startOfWeek, todayKey } from '@/lib/date';
+import { addDays, niceLabel, parseKey, startOfWeek } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
-import { useNow } from '@/lib/useNow';
+import { useDiscardGuard } from '@/lib/useDiscardGuard';
+import { useToday } from '@/lib/useToday';
 import { deleteHabit, pauseHabit, resumeHabit, setHabitDays, toggleHabit } from '@/store/actions';
 import { useData, type Habit } from '@/store/data';
 import { daysBeforePause, daysLabel, EVERY_DAY, habitBest, habitStart, habitStreak, isOptional, isPaused, isScheduled, planOn } from '@/store/habits';
@@ -30,9 +31,9 @@ export default function HabitScreen() {
   const { create, patch } = useData.getState();
   const { c, accent, onAccent } = useTheme();
   const insets = useSafeAreaInsets();
-  useNow(30000); // keep "today" right if the sheet is open at midnight
 
-  const [month, setMonth] = useState(() => todayKey().slice(0, 7));
+  const today = useToday();
+  const [month, setMonth] = useState(today.slice(0, 7));
   const size = useCellSize(76);
   const [title, setTitle] = useState(habit?.title ?? '');
   const [emoji, setEmoji] = useState(habit?.emoji ?? '');
@@ -65,6 +66,8 @@ export default function HabitScreen() {
     if (habit) patch('habits', habit.id, { optional: v });
     else setNewOptional(v);
   };
+  // An existing habit saves as you go; only a new one can be lost.
+  const leave = useDiscardGuard(isNew && !!(title.trim() || emoji));
   const close = () => (router.canGoBack() ? router.back() : router.replace('/habits'));
 
   const add = () => {
@@ -78,6 +81,7 @@ export default function HabitScreen() {
       sort_order: Date.now(),
     });
     haptic.medium();
+    leave();
     close();
   };
 
@@ -89,7 +93,6 @@ export default function HabitScreen() {
     );
   }
 
-  const today = todayKey();
   const paused = !!habit && isPaused(habit, today);
   const days = habit ? planOn(habit, today) : newDays;
   const checks = new Set(habit?.checks ?? []);

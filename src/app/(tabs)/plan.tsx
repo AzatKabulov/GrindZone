@@ -37,7 +37,10 @@ const GUTTER = 56;
 export default function PlanScreen() {
   const { c, accent, onAccent } = useTheme();
   const today = todayKey();
-  const [day, setDay] = useState(today);
+  // null = today, whichever day that is by now
+  const [picked, setPicked] = useState<string | null>(null);
+  const day = picked ?? today;
+  const setDay = (d: string) => setPicked(d === today ? null : d);
   const blocks = useData((s) => s.blocks);
   const view = useSettings((s) => s.planView ?? 'list');
   const setSettings = useSettings((s) => s.set);
