@@ -1,10 +1,10 @@
 import { create } from 'zustand';
 
-import type { IconName } from '@/components/ui';
+import type { GlyphName } from '@/components/Glyph';
 
 export interface MenuAction {
   label: string;
-  icon: IconName;
+  icon: GlyphName;
   danger?: boolean;
   run: () => void;
 }

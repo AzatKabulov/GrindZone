@@ -8,8 +8,8 @@ import { SheetHeader } from '@/components/pickers';
 import { Card, Empty, Section, Txt } from '@/components/ui';
 import { addDays, dayNum, monthShort, todayKey, weekday } from '@/lib/date';
 import { useData } from '@/store/data';
-import { deltaPts, habitRate, habitStart, habitsStats, type Rate, type WeekStat } from '@/store/habitStats';
-import { isOptional } from '@/store/selectors';
+import { daysLabel, EVERY_DAY, habitsInOrder, habitStart, isOptional, isPaused, isScheduled, planOn } from '@/store/habits';
+import { deltaPts, habitRate, habitsStats, type Rate, type WeekStat } from '@/store/habitStats';
 import { alpha, fonts, useTheme } from '@/theme';
 
 const WEEKS = 12;
@@ -92,6 +92,8 @@ export default function HabitStatsScreen() {
               <View style={{ gap: 16 }}>
                 {stats.perHabit.map((s) => {
                   const optional = isOptional(s.habit);
+                  const paused = isPaused(s.habit, today);
+                  const plan = planOn(s.habit, today);
                   return (
                     <Pressable key={s.habit.id} onPress={() => router.push({ pathname: '/habit/[id]', params: { id: s.habit.id } })}>
                       <HabitBar
@@ -101,11 +103,19 @@ export default function HabitStatsScreen() {
                         // Optional habits show how many days, not a percentage: skipping isn't a miss.
                         label={optional ? `${s.last4.done} ${s.last4.done === 1 ? 'day' : 'days'}` : undefined}
                         optional={optional}
+                        tag={paused ? 'PAUSED' : optional ? 'OPTIONAL' : undefined}
                         delta={optional ? null : deltaPts(s.last4, s.prev4)}
                         meta={
                           optional
                             ? `Optional · ${s.week.done} this week · ${s.prev4.done} in the 4 weeks before`
-                            : `${s.streak}-day streak · best ${s.best} · this week ${s.week.done}/${s.week.possible}`
+                            : [
+                                paused || plan.length === EVERY_DAY.length ? '' : daysLabel(plan),
+                                `${s.streak}-day streak`,
+                                `best ${s.best}`,
+                                `this week ${s.week.done}/${s.week.possible}`,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')
                         }
                       />
                     </Pressable>
@@ -218,9 +228,7 @@ function WeekChart({ weeks, selected, onSelect }: { weeks: WeekStat[]; selected:
 function WeekReport({ week, prev, today }: { week: WeekStat; prev?: WeekStat; today: string }) {
   const { c, accent } = useTheme();
   const habits = useData((s) => s.habits);
-  const list = Object.values(habits)
-    .filter((h) => !h.deleted && habitStart(h) <= addDays(week.start, 6))
-    .sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at));
+  const list = habitsInOrder(habits).filter((h) => habitStart(h) <= addDays(week.start, 6));
   const days = Array.from({ length: 7 }, (_, i) => addDays(week.start, i));
   const current = week.start === days[0] && today >= week.start && today <= days[6];
 
@@ -266,8 +274,8 @@ function WeekReport({ week, prev, today }: { week: WeekStat; prev?: WeekStat; to
                 </Txt>
                 {days.map((d) => {
                   const on = checks.has(d);
-                  // A skipped optional day isn't a miss, so it never gets the stronger "missed" outline.
-                  const counts = !optional && d >= start && (d < today || (d === today && on));
+                  // A skipped optional day or a day off isn't a miss, so it never gets the stronger "missed" outline.
+                  const counts = !optional && d >= start && d < today && isScheduled(h, d);
                   return (
                     <View key={d} style={{ width: 24, alignItems: 'center' }}>
                       <View
@@ -328,12 +336,12 @@ function DayChart({ days, best }: { days: Rate[]; best: number }) {
   );
 }
 
-/** "OPTIONAL" next to a habit's name. */
-function OptionalTag() {
+/** "OPTIONAL" or "PAUSED" next to a habit's name. */
+function Tag({ text }: { text: string }) {
   const { c } = useTheme();
   return (
     <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: c.surface3 }}>
-      <Text style={{ fontFamily: fonts.mono, fontSize: 8.5, letterSpacing: 1, color: c.textDim }}>OPTIONAL</Text>
+      <Text style={{ fontFamily: fonts.mono, fontSize: 8.5, letterSpacing: 1, color: c.textDim }}>{text}</Text>
     </View>
   );
 }
@@ -345,6 +353,7 @@ function HabitBar({
   rate,
   label,
   optional,
+  tag,
   delta,
   meta,
 }: {
@@ -354,6 +363,7 @@ function HabitBar({
   /** Shown at the tip of the bar instead of the percentage. */
   label?: string;
   optional?: boolean;
+  tag?: string;
   delta: number | null;
   meta: string;
 }) {
@@ -365,7 +375,7 @@ function HabitBar({
         <Txt variant="title" numberOfLines={1} style={{ flex: 1 }}>
           {title}
         </Txt>
-        {optional ? <OptionalTag /> : null}
+        {tag ? <Tag text={tag} /> : null}
         <Delta value={delta} />
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>

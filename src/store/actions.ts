@@ -1,8 +1,11 @@
+import { Alert, Platform } from 'react-native';
+
 import { nowIso, PLAN_DAY_END, todayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { uuid, useData, type Block, type GoalStep, type Habit, type Subtask, type Task } from './data';
 import { useFx } from './fx';
-import { blocksForDay, tasksForDay } from './selectors';
+import { daysBeforePause, habitDay, habitStreak, isDoneOn, isOptional, planFrom } from './habits';
+import { alive, blocksForDay, noteEdited, tasksForDay } from './selectors';
 
 /** High-level actions that also deliver the reward: haptics, a fresh quote, celebrations. */
 
@@ -79,16 +82,107 @@ export function removeSubtask(taskId: string, subId: string) {
 export function toggleHabit(habitId: string, day = todayKey()) {
   const s = useData.getState();
   const h = s.habits[habitId];
-  if (!h) return;
+  const today = todayKey();
+  if (!h || day > today) return;
   const checks = h.checks ?? [];
-  if (checks.includes(day)) {
+  if (isDoneOn(h, day)) {
     s.patch('habits', habitId, { checks: checks.filter((d) => d !== day) });
     haptic.light();
     return;
   }
+  const before = habitDay(alive(s.habits), today);
   s.patch('habits', habitId, { checks: [...checks, day].sort() });
   haptic.success();
-  if (day === todayKey()) useFx.getState().cheer(`${h.title.toUpperCase() || 'HABIT'} · DONE`);
+  if (day !== today) return;
+
+  // The last habit of the day gets the big celebration; the others a quote and the streak so far.
+  const { habits } = useData.getState();
+  const now = habitDay(alive(habits), today);
+  if (now.due > 1 && now.done === now.due && before.done < before.due) {
+    haptic.celebrate();
+    useFx.getState().celebrate({ kind: 'daywon', kicker: 'ALL HABITS DONE', title: 'PERFECT DAY' });
+    return;
+  }
+  const streak = isOptional(h) ? 0 : habitStreak(habits[habitId], today);
+  useFx.getState().cheer(`${h.title.toUpperCase() || 'HABIT'} · ${streak > 1 ? `${streak}-DAY STREAK` : 'DONE'}`);
+}
+
+/** Which weekdays a habit is on, from today on (the past keeps the plan it had). */
+export function setHabitDays(habitId: string, days: number[]) {
+  const s = useData.getState();
+  const h = s.habits[habitId];
+  if (!h) return;
+  s.patch('habits', habitId, { schedule: planFrom(h, days, todayKey()) });
+}
+
+/** Take a break from a habit: it leaves your lists, nothing counts as a miss and the streak waits. */
+export function pauseHabit(habitId: string) {
+  setHabitDays(habitId, []);
+  haptic.medium();
+}
+
+export function resumeHabit(habitId: string) {
+  const h = useData.getState().habits[habitId];
+  if (!h) return;
+  setHabitDays(habitId, daysBeforePause(h));
+  haptic.medium();
+}
+
+/** Delete a habit after a confirmation (its whole history goes with it), with a toast to undo. */
+export function deleteHabit(habitId: string, onDeleted?: () => void) {
+  const { habits, remove, restore } = useData.getState();
+  const h = habits[habitId];
+  if (!h) return;
+  const run = () => {
+    remove('habits', habitId);
+    haptic.warning();
+    useFx.getState().info('HABIT DELETED · TAP TO UNDO', h.title || 'Untitled habit', () => {
+      restore('habits', habitId);
+      haptic.light();
+    });
+    onDeleted?.();
+  };
+  if (Platform.OS === 'web') return run();
+  Alert.alert('Delete habit?', 'Its history will be deleted too.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Delete', style: 'destructive', onPress: run },
+  ]);
+}
+
+/* ───────────────────────────── Notes ───────────────────────────── */
+
+/** Pin a note to the top of the list, or unpin it. That's not an edit, so the note keeps its date. */
+export function toggleNotePin(id: string) {
+  const s = useData.getState();
+  const n = s.notes[id];
+  if (!n) return;
+  s.patch('notes', id, { pinned: !n.pinned, edited_at: noteEdited(n) });
+  haptic.medium();
+}
+
+/** A copy of a note, written now (not pinned). */
+export function duplicateNote(id: string) {
+  const s = useData.getState();
+  const n = s.notes[id];
+  if (!n) return;
+  s.create('notes', { title: n.title.trim() ? `${n.title.trim()} (copy)` : '', body: n.body });
+  haptic.success();
+}
+
+/** Delete a note, with a toast you can tap to undo. */
+export function deleteNote(id: string) {
+  const { notes, remove, restore, patch } = useData.getState();
+  const n = notes[id];
+  if (!n) return;
+  remove('notes', id);
+  haptic.warning();
+  const name = n.title.trim() || n.body.trim().split('\n')[0];
+  if (!name) return;
+  useFx.getState().info('NOTE DELETED · TAP TO UNDO', name.slice(0, 80), () => {
+    restore('notes', id);
+    patch('notes', id, { edited_at: noteEdited(n) });
+    haptic.light();
+  });
 }
 
 /* ───────────────────────────── Plan ───────────────────────────── */

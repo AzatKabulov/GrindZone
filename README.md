@@ -83,11 +83,11 @@ Most productivity apps split the day across separate tools: one for to-dos, one 
 | **Task history** | A month calendar where every day is coloured by how much of that day's list got done (red → amber → light green → green) and shows done/total. Tap a day to see what you finished and what you missed. |
 | **Press and hold** | Hold a task and the row lifts. **Drag** to put it anywhere in the list (dated tasks stay within their day), or **let go** for a preview: the screen blurs and the card opens in the middle of the screen, where you can tick off or add steps, start a focus session, mark it done or delete it. |
 | **Plan** | Two views of the day. **List** (default) reads like a written plan — `10:30 – 12:30  Wake up, skincare, eat` on one line that shrinks to fit — with free time between blocks and a live "now" row; **double-tap a block to cross it off**. **Timeline** is a 24-hour grid with a "now" line. Type a block the way you'd write it (`14:00 - 15:30 Gym`) or **paste a whole day from your notes** into the same line: times are parsed in the order of your day (12-hour without am/pm works), the kind of block is guessed from the words, and a plan can run past midnight (until 06:00). Hold a block to edit, move it 30 minutes later, duplicate it to tomorrow or delete it; **copy yesterday's plan** for an empty day. |
-| **Habits** | Daily habits with a one-tap check for today, the current week from Monday to Sunday (tap any past day to fix it), the current streak, and a **month calendar** per habit where you can tap any day to fix it. **Press and hold** a card and drag it to put your habits in your own order (Today and the analytics follow the same order). Mark a habit **Optional** (gym on the days you go, say) and it is left out of every percentage — the day count, the weekly bar, Today, the analytics and the Weekly Wrap — has no streak to lose (it shows how many times this week instead), and counts as a **bonus** when you do it. |
+| **Habits** | Habits with a one-tap check for today, the current week from Monday to Sunday (tap any past day to fix it), the current streak, and a **month calendar** per habit where you can tap any day to fix it. Each habit is on **every day, weekdays, weekends or the days you pick**: a day off is never a miss and never breaks a streak, and doing it anyway still counts for you. The list shows what's on today first, then days off, then paused habits. **Press and hold** a card and let go for its menu (done, edit, **pause**, delete with undo), or drag it to put your habits in your own order (Today and the analytics follow the same order). Pausing keeps the streak until you resume. Changing the days only counts from that day on, so the past never turns into misses. Checking off the last habit of the day brings up a full-screen **PERFECT DAY**. Mark a habit **Optional** (gym on the days you go, say) and it is left out of every percentage — the day count, the weekly bar, Today, the analytics and the Weekly Wrap — has no streak to lose (it shows how many times this week instead), and counts as a **bonus** when you do it. |
 | **Habit analytics** | This week's and the last 4 weeks' consistency with the change vs the period before, a **12-week trend chart** (tap a week for its report: every habit × every day), your strongest and weakest day of the week, and a bar per habit with its trend. |
 | **Goals** | A title, a "why", a deadline and its own **checklist of steps** (steps are not tasks). An overall progress bar counts progress in steps across all goals. Achieving a goal triggers a full-screen celebration, and the **trophy history** lists every achieved goal with how long it took and whether it beat the deadline. |
 | **Focus** | Pomodoro with 15 / 25 / 45 / 60-minute sessions and 5 / 10 / 15-minute breaks, plus pause, reset and skip. The timer survives the app being backgrounded or the phone being locked, and **local notifications** fire when a session or break ends. It can be linked to a task. |
-| **Notes** | A full-page notes list with pinning, autosave and search. |
+| **Notes** | A full-page notes list with autosave and search. Every note shows **when it was written**, and when it was last edited if you came back to it later. **Press and hold** a note to edit, pin, duplicate, share (or copy) or delete it, with undo. |
 | **Profile** | Lifetime stats (tasks done, best streak, focus sessions, goals achieved), a **GitHub-style 6-month activity map**, System / Dark / Light theme, 5 accent colours, a haptics toggle and account management. |
 
 ## Tech stack
@@ -125,7 +125,8 @@ flowchart LR
 3. **Conflicts:** last write wins on the client's `updated_at`. This is enforced in two places: the client won't overwrite a newer local edit, and a Postgres trigger (`gz_touch`) **drops stale updates** coming from another device.
 4. **Deletes** are soft (`deleted = true` tombstones), so a delete on one device reaches every other device.
 5. **Cursor safety:** the trigger stamps `server_updated_at` with `clock_timestamp()` rather than `now()`, so rows written in the same transaction still get distinct, ordered cursor values and none are skipped.
-6. **When it runs:** 1.2 s after a change (debounced), when the app returns to the foreground, and every 5 minutes. Only one sync runs at a time, and changes made during a sync trigger a follow-up run.
+6. **New columns:** if the server doesn't have a new column yet (its migration hasn't run), rows sync without it, the device keeps its own value, and the column goes up once it exists.
+7. **When it runs:** 1.2 s after a change (debounced), when the app returns to the foreground, and every 5 minutes. Only one sync runs at a time, and changes made during a sync trigger a follow-up run.
 
 ### Accounts and security
 
@@ -139,9 +140,9 @@ flowchart LR
 | `tasks` | `title`, `notes`, `emoji`, `priority` (1–3), `due_date`, `subtasks` (jsonb), `done`, `done_at`, `sort_order` |
 | `blocks` | `date`, `start_min`, `end_min` (minutes since midnight), `title`, `category`, `note` |
 | `goals` | `title`, `why`, `target_date`, `status`, `achieved_at`, `steps` (jsonb checklist) |
-| `habits` | `title`, `emoji`, `checks` (jsonb array of `YYYY-MM-DD` dates), `sort_order`, `optional` (bool) |
+| `habits` | `title`, `emoji`, `checks` (jsonb array of `YYYY-MM-DD` dates), `sort_order`, `optional` (bool), `schedule` (jsonb list of `{ from, days }`: which weekdays, from which date; no days = paused) |
 | `days` | `date`, `productivity` (0–100): one row per day you rated |
-| `notes` | `title`, `body`, `pinned` |
+| `notes` | `title`, `body`, `pinned`, `edited_at` (when the text last changed) |
 
 Every table also has `id` (client-generated UUID), `user_id`, `created_at`, `updated_at`, `deleted` and `server_updated_at`, plus a `(user_id, server_updated_at)` index for the pull query. The full schema is in [`supabase/migrations/`](supabase/migrations).
 
@@ -241,6 +242,7 @@ src/
 │   ├── selectors.ts      # Streaks, activity, progress, schedule (pure functions)
 │   ├── actions.ts        # Domain actions + reward triggers
 │   ├── focus.ts          # Pomodoro state machine
+│   ├── habits.ts         # Habit rules: which days, days off, pause, streaks
 │   ├── habitStats.ts     # Habit analytics (weekly rates, weekday breakdown, trends)
 │   ├── wrap.ts           # Weekly Wrap numbers, score and week-over-week comparison
 │   └── auth.ts, settings.ts, fx.ts, peek.ts, drag.ts

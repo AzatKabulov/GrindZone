@@ -1,40 +1,43 @@
 import { router } from 'expo-router';
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 import { ScrollView } from 'react-native';
 
 import { HeaderBar } from '@/components/HeaderBar';
 import { ReorderableHabits } from '@/components/ReorderableHabits';
-import { Empty, IconBtn, Screen, ScreenTitle, TAB_BAR_SPACE } from '@/components/ui';
+import { Empty, IconBtn, Screen, ScreenTitle, Section, TAB_BAR_SPACE } from '@/components/ui';
 import { addDays, startOfWeek, todayKey } from '@/lib/date';
-import { useData, type Habit } from '@/store/data';
+import { useNow } from '@/lib/useNow';
+import { useData } from '@/store/data';
 import { useDrag } from '@/store/drag';
-import { habitRate } from '@/store/habitStats';
-import { alive, isOptional } from '@/store/selectors';
+import { habitDay, habitsInOrder, isOnList, isOptional, isPaused } from '@/store/habits';
+import { habitRate, sumRates } from '@/store/habitStats';
 
-const byOrder = (a: Habit, b: Habit) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at);
-
-/** Daily habits: one tap to check today, this week (Mon → Sun) at a glance. Press and hold a card to reorder. */
+/**
+ * Your habits: the ones on today first, then the ones with a day off, then the paused ones.
+ * One tap to check today, this week (Mon → Sun) at a glance. Press and hold a card for its menu, or
+ * keep holding and drag to reorder.
+ */
 export default function HabitsScreen() {
   const habits = useData((s) => s.habits);
   const dragging = useDrag((s) => s.dragging);
+  useNow(30000); // left open overnight, the screen has to move on to the new day
   const today = todayKey();
-  // The habits in your own order, and how this week is going. Optional habits are left out of the
-  // numbers: doing one is a bonus, skipping one is fine.
-  const { list, required, doneToday, bonus, wDone, wPossible } = useMemo(() => {
-    const list = alive(habits).sort(byOrder);
-    const required = list.filter((h) => !isOptional(h));
+  const { groups, total, day, week } = useMemo(() => {
+    const list = habitsInOrder(habits);
     const monday = startOfWeek(today);
-    let wDone = 0;
-    let wPossible = 0;
-    for (const h of required) {
-      const r = habitRate(h, monday, addDays(monday, 6), today);
-      wDone += r.done;
-      wPossible += r.possible;
-    }
-    const done = (h: Habit) => (h.checks ?? []).includes(today);
-    return { list, required: required.length, doneToday: required.filter(done).length, bonus: list.filter((h) => isOptional(h) && done(h)).length, wDone, wPossible };
+    return {
+      groups: [
+        { label: 'TODAY', habits: list.filter((h) => isOnList(h, today)) },
+        { label: 'DAY OFF', habits: list.filter((h) => !isOnList(h, today) && !isPaused(h, today)) },
+        { label: 'PAUSED', habits: list.filter((h) => isPaused(h, today)) },
+      ].filter((g) => g.habits.length),
+      total: list.length,
+      day: habitDay(list, today),
+      // Optional habits are left out of the numbers: doing one is a bonus, skipping one is fine.
+      week: sumRates(list.filter((h) => !isOptional(h)).map((h) => habitRate(h, monday, addDays(monday, 6), today))),
+    };
   }, [habits, today]);
-  const kicker = [required ? `${doneToday}/${required} DONE TODAY` : '', bonus ? `+${bonus} BONUS` : ''].filter(Boolean).join(' · ');
+  const kicker = [day.due ? `${day.done}/${day.due} DONE TODAY` : '', day.bonus ? `+${day.bonus} BONUS` : ''].filter(Boolean).join(' · ');
   const add = () => router.push({ pathname: '/habit/[id]', params: { id: 'new' } });
 
   return (
@@ -49,19 +52,18 @@ export default function HabitsScreen() {
           title="HABITS"
           right={
             <>
-              <IconBtn icon="stats-chart-outline" onPress={() => router.push('/habits-stats')} />
-              <IconBtn icon="add" accentFill onPress={add} />
+              <IconBtn icon="stats-chart-outline" onPress={() => router.push('/habits-stats')} label="Habit analytics" />
+              <IconBtn icon="add" accentFill onPress={add} label="New habit" />
             </>
           }
         />
-        {list.length ? (
+        {total ? (
           <HeaderBar
             label="THIS WEEK"
-            value={wPossible ? wDone / wPossible : null}
-            detail={wPossible ? `${wDone} of ${wPossible} habit-days` : required ? 'Check off a habit to start' : 'Only optional habits: nothing to count'}
+            value={week.rate}
+            detail={week.possible ? `${week.done} of ${week.possible} habit-days` : day.due ? 'Check off a habit to start' : 'Nothing to count yet'}
           />
-        ) : null}
-        {list.length === 0 ? (
+        ) : (
           <Empty
             icon="repeat"
             title="NO HABITS YET"
@@ -69,9 +71,16 @@ export default function HabitsScreen() {
             action="ADD A HABIT"
             onAction={add}
           />
-        ) : (
-          <ReorderableHabits habits={list} today={today} />
         )}
+        {groups.map((g, i) => (
+          <Fragment key={g.label}>
+            {/* Everything is on today: no need to say so */}
+            {groups.length > 1 || g.label !== 'TODAY' ? (
+              <Section label={g.label} count={g.habits.length} style={{ marginTop: i ? 24 : 0, marginBottom: 12 }} />
+            ) : null}
+            <ReorderableHabits habits={g.habits} today={today} />
+          </Fragment>
+        ))}
       </ScrollView>
     </Screen>
   );

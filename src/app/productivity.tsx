@@ -14,7 +14,8 @@ import { haptic } from '@/lib/haptics';
 import { clearProductivity, setProductivity } from '@/store/actions';
 import { useData } from '@/store/data';
 import { useFocus } from '@/store/focus';
-import { alive, isOptional, productivityByDay, taskDays } from '@/store/selectors';
+import { habitDay } from '@/store/habits';
+import { alive, productivityByDay, taskDays } from '@/store/selectors';
 import { fonts, useTheme } from '@/theme';
 
 /**
@@ -65,12 +66,10 @@ export default function ProductivityScreen() {
   const facts = useMemo(() => {
     const t = taskDays(tasks, today)[day];
     const tTotal = t ? t.done.length + t.missed.length : 0;
-    // Optional habits aren't counted.
-    const live = alive(habits).filter((h) => !isOptional(h));
-    const hDone = live.filter((h) => (h.checks ?? []).includes(day)).length;
+    const h = habitDay(alive(habits), day);
     return {
       tasks: tTotal ? `${t!.done.length}/${tTotal}` : '—',
-      habits: live.length ? `${hDone}/${live.length}` : '—',
+      habits: h.due ? `${h.done}/${h.due}` : '—',
       focus: focusHistory[day] ? `${focusHistory[day]}×` : '—',
     };
   }, [tasks, habits, focusHistory, day, today]);

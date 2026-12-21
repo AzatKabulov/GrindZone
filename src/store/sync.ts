@@ -28,6 +28,26 @@ const PAGE = 1000;
 const OPTIONAL: TableName[] = ['days'];
 const isMissingTable = (table: TableName, error: { code?: string; message: string }) =>
   OPTIONAL.includes(table) && (error.code === 'PGRST205' || error.code === '42P01' || /could not find the table|does not exist/i.test(error.message));
+
+/**
+ * Columns added after launch, same idea: until their migration has run, rows go up without them. Those
+ * rows stay dirty (and `mergeRemote` keeps this device's value), so the columns follow once they exist.
+ */
+const NEW_COLUMNS: Partial<Record<TableName, string[]>> = { habits: ['schedule'], notes: ['edited_at'] };
+const missingColumn = (table: TableName, error: { code?: string; message: string } | null) =>
+  error?.code === 'PGRST204' ? NEW_COLUMNS[table]?.find((col) => error.message.includes(`'${col}'`)) : undefined;
+
+/** Upsert rows, leaving out new columns the server doesn't have yet (`partial` = some were left out). */
+async function upsert(table: TableName, rows: object[]) {
+  let body = rows;
+  for (;;) {
+    const { error } = await supabase.from(table).upsert(body, { onConflict: 'id' });
+    const missing = missingColumn(table, error);
+    if (!missing || body.every((r) => !(missing in r))) return { error, partial: body !== rows };
+    body = body.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== missing)));
+  }
+}
+
 let running = false;
 let again = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -80,9 +100,10 @@ async function push(userId: string) {
       .map((r) => ({ ...r, user_id: userId }));
     for (let i = 0; i < rows.length; i += 500) {
       const chunk = rows.slice(i, i + 500);
-      const { error } = await supabase.from(table).upsert(chunk, { onConflict: 'id' });
+      const { error, partial } = await upsert(table, chunk);
       if (error && isMissingTable(table, error)) break;
       if (error) throw new Error(error.message);
+      if (partial) continue;
       useData.getState().markClean(
         table,
         chunk.map((r) => ({ id: r.id, updated_at: r.updated_at })),

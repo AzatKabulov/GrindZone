@@ -24,6 +24,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { haptic } from '@/lib/haptics';
 import { alpha, fonts, radius, useTheme } from '@/theme';
+import { Glyph, type GlyphName } from './Glyph';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -268,20 +269,25 @@ export function IconBtn({
   color,
   style,
   disabled,
+  label,
 }: {
-  icon: IconName;
+  icon: GlyphName;
   onPress?: () => void;
   accentFill?: boolean;
   size?: number;
   color?: string;
   style?: StyleProp<ViewStyle>;
   disabled?: boolean;
+  /** What the button does, for screen readers. */
+  label?: string;
 }) {
   const { c, accent, onAccent } = useTheme();
   return (
     <Press
       tapHaptic
       scaleTo={0.9}
+      accessibilityRole="button"
+      accessibilityLabel={label}
       onPress={onPress}
       disabled={disabled}
       hitSlop={6}
@@ -300,11 +306,7 @@ export function IconBtn({
         style,
       ]}
     >
-      <Ionicons
-        name={icon}
-        size={size * 0.5}
-        color={color ?? (accentFill ? onAccent : c.text)}
-      />
+      <Glyph name={icon} size={size * 0.5} color={color ?? (accentFill ? onAccent : c.text)} />
     </Press>
   );
 }
