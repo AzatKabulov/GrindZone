@@ -149,11 +149,6 @@ export default function HabitScreen() {
             <View>
               <FieldLabel>WHICH DAYS</FieldLabel>
               <DaysPicker value={days} onChange={(d) => (habit ? setHabitDays(habit.id, d) : setNewDays(d))} />
-              <Txt variant="small" color={c.textFaint} style={{ marginTop: 10 }}>
-                {habit
-                  ? 'Days off never break your streak. A change counts from today; past days stay as they were.'
-                  : 'Days off never count as a miss or break your streak.'}
-              </Txt>
             </View>
           )}
 
@@ -241,9 +236,6 @@ export default function HabitScreen() {
             <View style={{ gap: 10 }}>
               {paused ? null : <Button label="PAUSE HABIT" icon="pause" variant="outline" onPress={() => pauseHabit(habit.id)} />}
               <Button label="DELETE HABIT" icon="trash-outline" variant="danger" onPress={() => deleteHabit(habit.id, close)} />
-              <Txt variant="small" color={c.textFaint} style={{ textAlign: 'center', marginTop: 4 }}>
-                Changes save as you make them.
-              </Txt>
             </View>
           ) : (
             <Button label="ADD HABIT" icon="add" onPress={add} disabled={!title.trim()} />
