@@ -21,11 +21,11 @@ export interface WeekNumbers {
   completion: number | null;
   /** Tasks finished per day, Monday first. */
   perDay: number[];
-  /** Days done / possible over the habits that count (optional ones are left out). */
+  /** Days done / possible over the habits that count ("not important" ones are left out). */
   habitDone: number;
   habitPossible: number;
   habitRate: number | null;
-  /** Every habit; the three numbers above only count the ones that aren't optional. */
+  /** Every habit; the three numbers above only count the ones that aren't "not important". */
   habits: { id: string; title: string; emoji: string; done: number; possible: number; optional: boolean }[];
   focusSessions: number;
   focusMin: number;

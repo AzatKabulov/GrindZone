@@ -8,7 +8,7 @@ import { resumeHabit, toggleHabit } from '@/store/actions';
 import type { Habit } from '@/store/data';
 import { justHeld } from '@/store/drag';
 import { daysLabel, EVERY_DAY, habitStreak, isOptional, isPaused, isScheduled, planOn } from '@/store/habits';
-import { alpha, fonts, useTheme } from '@/theme';
+import { alpha, useTheme } from '@/theme';
 import { Press, Txt } from './ui';
 
 /**
@@ -28,7 +28,7 @@ export const HabitCard = memo(function HabitCard({ habit, today }: { habit: Habi
   // This week, Monday first. Days that haven't happened yet can't be checked.
   const monday = startOfWeek(today);
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
-  // An optional habit has no streak to protect: it just shows how often you did it this week.
+  // A "not important" habit has no streak to protect: it just shows how often you did it this week.
   const thisWeek = week.filter((d) => checks.has(d)).length;
   const check = (day: string) => {
     if (justHeld()) return;
@@ -64,14 +64,9 @@ export const HabitCard = memo(function HabitCard({ habit, today }: { habit: Habi
               {streak && !optional ? `Paused · ${streak}-day streak kept` : 'Paused'}
             </Txt>
           ) : optional ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
-              <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: c.surface3 }}>
-                <Text style={{ fontFamily: fonts.mono, fontSize: 8.5, letterSpacing: 1, color: c.textDim }}>OPTIONAL</Text>
-              </View>
-              <Txt variant="small" color={thisWeek ? c.text : c.textDim}>
-                {thisWeek ? `${thisWeek} this week` : 'Not this week'}
-              </Txt>
-            </View>
+            <Txt variant="small" color={thisWeek ? c.text : c.textDim} style={{ marginTop: 2 }}>
+              {thisWeek} this week
+            </Txt>
           ) : (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
               <Ionicons name="flame" size={12} color={streak ? accent : c.textFaint} />

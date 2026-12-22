@@ -7,7 +7,7 @@ import { habitBest, habitsInOrder, habitStart, habitStreak, isOptional, isSchedu
  * future. A day is possible when the habit was on that day (see store/habits.ts), or when you did it
  * anyway on a day off, so extra days can only help.
  * Today only counts once it's checked — the day isn't over, so an unchecked today isn't a miss yet.
- * Optional habits are left out of every total (weekly, trend, weekday); they only have their own numbers.
+ * "Not important" habits are left out of every total (weekly, trend, weekday); they only have their own numbers.
  */
 
 export interface Rate {

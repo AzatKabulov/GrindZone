@@ -13,7 +13,7 @@ import { habitDay, habitsInOrder, isOnList, isOptional, isPaused } from '@/store
 import { habitRate, sumRates } from '@/store/habitStats';
 
 /**
- * Your habits: the ones on today first, then the ones with a day off, then the paused ones.
+ * Your habits: the ones on today first, then the "not important" ones, the ones with a day off and the paused ones.
  * One tap to check today, this week (Mon → Sun) at a glance. Press and hold a card for its menu, or
  * keep holding and drag to reorder.
  */
@@ -26,13 +26,14 @@ export default function HabitsScreen() {
     const monday = startOfWeek(today);
     return {
       groups: [
-        { label: 'TODAY', habits: list.filter((h) => isOnList(h, today)) },
+        { label: 'TODAY', habits: list.filter((h) => !isOptional(h) && isOnList(h, today)) },
+        { label: 'NOT IMPORTANT', habits: list.filter((h) => isOptional(h) && isOnList(h, today)) },
         { label: 'DAY OFF', habits: list.filter((h) => !isOnList(h, today) && !isPaused(h, today)) },
         { label: 'PAUSED', habits: list.filter((h) => isPaused(h, today)) },
       ].filter((g) => g.habits.length),
       total: list.length,
       day: habitDay(list, today),
-      // Optional habits are left out of the numbers: doing one is a bonus, skipping one is fine.
+      // "Not important" habits are left out of the numbers: doing one is a bonus, skipping one is fine.
       week: sumRates(list.filter((h) => !isOptional(h)).map((h) => habitRate(h, monday, addDays(monday, 6), today))),
     };
   }, [habits, today]);

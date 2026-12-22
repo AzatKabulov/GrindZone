@@ -18,7 +18,7 @@ export function openHabitMenu(habit: Habit) {
     run: () => toggleHabit(habit.id, today),
   };
   useMenu.getState().open({
-    kicker: (paused ? 'Paused' : optional ? 'Optional' : daysLabel(planOn(habit, today))).toUpperCase(),
+    kicker: (paused ? 'Paused' : optional ? 'Not important' : daysLabel(planOn(habit, today))).toUpperCase(),
     title: `${habit.emoji ? `${habit.emoji} ` : ''}${habit.title || 'Untitled habit'}`,
     subtitle: optional ? `Done ${habit.checks?.length ?? 0} times` : `${habitStreak(habit, today)}-day streak · best ${habitBest(habit)}`,
     actions: [

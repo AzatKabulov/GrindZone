@@ -14,7 +14,7 @@ import { addDays, niceLabel, parseKey, startOfWeek } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useDiscardGuard } from '@/lib/useDiscardGuard';
 import { useToday } from '@/lib/useToday';
-import { deleteHabit, pauseHabit, resumeHabit, setHabitDays, toggleHabit } from '@/store/actions';
+import { deleteHabit, pauseHabit, resumeHabit, setHabitDays, setHabitOptional, toggleHabit } from '@/store/actions';
 import { useData, type Habit } from '@/store/data';
 import { daysBeforePause, daysLabel, EVERY_DAY, habitBest, habitStart, habitStreak, isOptional, isPaused, isScheduled, planOn } from '@/store/habits';
 import { habitRate } from '@/store/habitStats';
@@ -57,14 +57,14 @@ export default function HabitScreen() {
     setEmoji(v);
     if (habit) patch('habits', habit.id, { emoji: v });
   };
-  // Optional: left out of every percentage. A new habit saves the switch and the days with the habit.
+  // "Not important" (`optional`): left out of every percentage. A new habit saves the switch and the days with the habit.
   const [newDays, setNewDays] = useState(EVERY_DAY);
   const [newOptional, setNewOptional] = useState(false);
   const optional = habit ? isOptional(habit) : newOptional;
   const setOptional = (v: boolean) => {
+    if (habit) return setHabitOptional(habit.id, v);
     haptic.light();
-    if (habit) patch('habits', habit.id, { optional: v });
-    else setNewOptional(v);
+    setNewOptional(v);
   };
   // An existing habit saves as you go; only a new one can be lost.
   const leave = useDiscardGuard(isNew && !!(title.trim() || emoji));
@@ -137,27 +137,20 @@ export default function HabitScreen() {
               </View>
               <Button label="RESUME HABIT" icon="play" onPress={() => resumeHabit(habit.id)} />
             </Card>
-          ) : optional ? null : (
+          ) : null}
+
+          {/* Above the days: they come and go with it, and the switch must not move under your finger. */}
+          <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Txt variant="title" style={{ flex: 1 }}>Not important</Txt>
+            <Switch value={optional} onValueChange={setOptional} trackColor={{ true: accent, false: c.surface3 }} thumbColor="#FFFFFF" accessibilityLabel="Not important" />
+          </Card>
+
+          {paused || optional ? null : (
             <View>
               <FieldLabel>WHICH DAYS</FieldLabel>
               <DaysPicker value={days} onChange={(d) => (habit ? setHabitDays(habit.id, d) : setNewDays(d))} />
-              <Txt variant="small" color={c.textFaint} style={{ marginTop: 10 }}>
-                {habit
-                  ? 'Days off never break your streak. A change counts from today; past days stay as they were.'
-                  : 'Days off never count as a miss or break your streak.'}
-              </Txt>
             </View>
           )}
-
-          <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <View style={{ flex: 1, gap: 3 }}>
-              <Txt variant="title">Optional</Txt>
-              <Txt variant="small" color={c.textDim}>
-                Skipping days is fine (gym, say). It stays out of your percentages and has no streak to lose; doing it is a bonus.
-              </Txt>
-            </View>
-            <Switch value={optional} onValueChange={setOptional} trackColor={{ true: accent, false: c.surface3 }} thumbColor="#FFFFFF" accessibilityLabel="Optional habit" />
-          </Card>
 
           {habit ? (
             <Card style={{ gap: 16 }}>
@@ -182,7 +175,8 @@ export default function HabitScreen() {
                 renderDay={(d) => {
                   const done = checks.has(d);
                   const future = d > today;
-                  const counted = d >= start && !future && (optional || isScheduled(habit, d));
+                  // Only days that count can be missed: a "not important" habit has none, so just the done days stand out.
+                  const counted = d >= start && !future && !optional && isScheduled(habit, d);
                   return (
                     <Pressable
                       disabled={future}
@@ -213,10 +207,12 @@ export default function HabitScreen() {
                   <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: accent }} />
                   <Txt variant="small" color={c.textDim}>Done</Txt>
                 </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: c.surface2 }} />
-                  <Txt variant="small" color={c.textDim}>{optional ? 'Skipped' : 'Missed'}</Txt>
-                </View>
+                {optional ? null : (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: c.surface2 }} />
+                    <Txt variant="small" color={c.textDim}>Missed</Txt>
+                  </View>
+                )}
                 {daysOff ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <View style={{ width: 12, height: 12, borderRadius: 3, borderWidth: 1, borderColor: c.borderStrong }} />
@@ -233,9 +229,6 @@ export default function HabitScreen() {
                       : ''}
                 </Txt>
               </View>
-              <Txt variant="small" color={c.textFaint}>
-                Tap a day to mark it done or not done.
-              </Txt>
             </Card>
           ) : null}
 
@@ -243,9 +236,6 @@ export default function HabitScreen() {
             <View style={{ gap: 10 }}>
               {paused ? null : <Button label="PAUSE HABIT" icon="pause" variant="outline" onPress={() => pauseHabit(habit.id)} />}
               <Button label="DELETE HABIT" icon="trash-outline" variant="danger" onPress={() => deleteHabit(habit.id, close)} />
-              <Txt variant="small" color={c.textFaint} style={{ textAlign: 'center', marginTop: 4 }}>
-                Changes save as you make them.
-              </Txt>
             </View>
           ) : (
             <Button label="ADD HABIT" icon="add" onPress={add} disabled={!title.trim()} />

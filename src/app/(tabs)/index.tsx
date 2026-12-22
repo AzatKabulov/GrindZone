@@ -70,7 +70,10 @@ export default function TodayScreen() {
       streak: currentStreak(activeDays(tasks, goals, habits, focusHistory), today),
       goalsPct: goalsProgress(goals),
       // Days off and paused habits stay out of the way (unless you did one anyway).
-      habitList: habitsInOrder(habits).filter((h) => isOnList(h, today) || isDoneOn(h, today)),
+      // "Not important" ones come last, like on the Habits tab.
+      habitList: habitsInOrder(habits)
+        .filter((h) => isOnList(h, today) || isDoneOn(h, today))
+        .sort((a, b) => Number(isOptional(a)) - Number(isOptional(b))),
     };
   }, [tasks, blocks, goals, habits, focusHistory, today]);
 
@@ -272,7 +275,7 @@ function MiniStat({ icon, value, label, onPress }: { icon: React.ComponentProps<
 /** Today's habits as chips: tap to tick one off without leaving Today, hold for its menu. */
 function HabitStrip({ habits, today }: { habits: Habit[]; today: string }) {
   const { c, accent, onAccent } = useTheme();
-  // Optional habits aren't part of the count; doing one shows as a bonus.
+  // "Not important" habits aren't part of the count; doing one shows as a bonus.
   const { due, done, bonus } = habitDay(habits, today);
   const count = [due ? `${done}/${due}` : '', bonus ? `+${bonus}` : ''].filter(Boolean).join(' ');
   return (
@@ -302,7 +305,7 @@ function HabitStrip({ habits, today }: { habits: Habit[]; today: string }) {
                 backgroundColor: on ? accent : c.surface,
                 borderWidth: 1,
                 borderColor: on ? accent : c.border,
-                // Optional habits have a dashed outline until you do them.
+                // "Not important" habits have a dashed outline until you do them.
                 borderStyle: isOptional(h) && !on ? 'dashed' : 'solid',
               }}
             >
